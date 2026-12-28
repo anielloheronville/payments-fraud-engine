@@ -36,6 +36,10 @@ flowchart LR
 3. The **Ledger Service** posts the debit and the credits and updates the balances.
 4. In the **risk panel**, the analyst sees which rule was broken and approves or rejects. The decision
    is stored with a name and a reason.
+5. On the **live screen** of the same panel, whoever runs the bank sees whether transactions are
+   settling on time, at which step they are waiting and what needs a person. It fits on a phone.
+
+![Live screen during a simulated day of banking at a reduced rate: 100% of transactions on time, the transactions-per-second chart and the queue at each step](docs/ao-vivo.png)
 
 ## Engineering decisions
 
@@ -49,6 +53,8 @@ flowchart LR
 | Card data leaks | The API only accepts tokens, with no field for the full card number or CVV. The IP is turned into an HMAC and never stored | [`create-transaction.dto.ts`](transaction-api/src/transactions/create-transaction.dto.ts) |
 | A single database becomes the bottleneck | Accounts are split into 256 fixed groups, spread across shards, each with its own PostgreSQL | [`shards.ts`](shared/src/shards.ts) |
 | A transfer spans two databases | Saga: each side balances against a money-in-transit account. If one side stops, the money waits and moves on later | [`transfers.service.ts`](ledger-service/src/transfers.service.ts) |
+| Watching the bank live without slowing it down | The live screen reads the audit trail by `id` range, with no new index, and keeps the intervals that are already closed in memory | [`live.service.ts`](transaction-api/src/live/live.service.ts) |
+| Measuring the Kafka queue crashed the process | On Windows, the Confluent client's `fetchOffsets` ends Node with a segmentation fault while the group coordinator is not answering. The queue is read by a consumer that never subscribes to the topic | [`kafka.ts`](shared/src/kafka.ts) |
 
 ## Measured results
 
@@ -96,16 +102,34 @@ npm run dev
 The `<` redirect works in Bash and Git Bash, but not in PowerShell.
 
 The panel runs at http://localhost:5173 (sample tokens are in `RISK_ANALYSTS`, in
-`transaction-api/.env`), the API at http://localhost:3000 and Kafka UI at http://localhost:8081.
+`transaction-api/.env`), the API at http://localhost:3000 and Kafka UI at http://localhost:8081. The
+live screen is at http://localhost:5173/#/ao-vivo.
 
 ```bash
 npm run simulate                     # 1 million transactions
 npm run simulate:day                 # a full day of banking in 4 minutes
 npm run simulate:day -- --shards 2   # the same day, with the bank split in 2
-npm test                             # 129 tests, against real PostgreSQL and Kafka containers
+npm test                             # 152 tests, against real PostgreSQL and Kafka containers
 ```
 
 Some tests take down the database or Kafka on purpose to check recovery.
+
+To follow the bank from a phone on the same Wi-Fi:
+
+```bash
+npm run dev:wifi                             # the development panel, visible on the Wi-Fi
+npm run simulate:day -- --shards 2 --wifi    # the day of banking, to watch from a phone
+```
+
+The command prints the address to open on the phone. Only the panel is visible on the network, and it
+only forwards the analyst's requests (`/v1/me`, `/v1/live` and `/v1/reviews`), which require the
+token. The API stays reachable only from the computer itself. The connection is not encrypted: use it
+on a trusted network only.
+
+The screen's target is an internal one, 95% of transactions settled within 3 s. The time limit can be
+changed in `SETTLE_TARGET_MS`.
+
+<img src="docs/ao-vivo-celular.png" alt="The live screen on a phone: status, share on time and charts" width="300">
 
 ## Known limits
 
@@ -116,6 +140,7 @@ Some tests take down the database or Kafka on purpose to check recovery.
 - Fraud rules are fixed limits, with no machine learning.
 - The local Kafka has a single broker and no replication.
 - There is no tool to move account groups between shards.
+- The live screen on a phone uses plain HTTP: it is meant for a home network, not for the internet.
 - The project has never run in production.
 
 ## About the development

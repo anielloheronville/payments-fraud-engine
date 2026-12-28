@@ -54,6 +54,57 @@ export interface ReviewDetail extends ReviewItem {
   decision: { analyst: string; reason: string; decidedAt: string } | null;
 }
 
+export interface Amount {
+  currency: string;
+  amountCents: number;
+}
+
+export interface Waiting {
+  count: number;
+  oldestSeconds: number;
+}
+
+/** Tempos da criação à liquidação, contados por faixa. */
+export interface SettleTimes {
+  measured: number;
+  onTime: number;
+  histogram: number[];
+}
+
+/** O que a tela "Ao vivo" mostra. Com o banco dividido, é a soma das divisões. */
+export interface LiveSnapshot {
+  at: string;
+  windowSeconds: number;
+  bucketSeconds: number;
+  /** Uma operação está no prazo se for liquidada em até este tempo. */
+  targetMs: number;
+  /** Um valor por intervalo, do mais antigo ao mais novo. O último ainda está em andamento. */
+  series: {
+    from: string;
+    received: number[];
+    settled: number[];
+    measured: number[];
+    onTime: number[];
+  };
+  totals: {
+    received: number;
+    settled: number;
+    flagged: number;
+    rejected: number;
+    settledAmounts: Amount[];
+  };
+  settleTimes: { boundsMs: number[]; window: SettleTimes; recent: SettleTimes };
+  reviewing: { count: number; amounts: Amount[]; oldestSeconds: number };
+  queues: {
+    outbox: Waiting;
+    inTransit: Waiting;
+    /** Nulo quando o Kafka não responde. */
+    kafka: { fraud: number; ledger: number; transfers: number; deadLetters: number } | null;
+  };
+  /** Só com o banco dividido: partes fora do ar, cujos números não estão na soma. */
+  unavailableShards?: number[];
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -81,6 +132,7 @@ export function createApi(token: string) {
 
   return {
     me: () => call<{ name: string }>('/me'),
+    live: (signal: AbortSignal) => call<LiveSnapshot>('/live', { signal }),
     queue: (sort: QueueSort, rule: RiskRule | null, signal: AbortSignal) =>
       call<ReviewQueue>(`/reviews?${new URLSearchParams({ sort, ...(rule && { rule }) })}`, {
         signal,

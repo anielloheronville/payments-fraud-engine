@@ -8,6 +8,13 @@ export const TOPICS = {
   transfers: 'payments.transfers.v1',
 } as const;
 
+/** Grupo de consumo de cada serviço. Quem mede as filas precisa dos mesmos nomes. */
+export const CONSUMER_GROUPS = {
+  fraud: 'fraud-engine',
+  ledger: 'ledger-service',
+  transfers: 'ledger-transfers',
+} as const;
+
 /** Formato único de todos os eventos do sistema. */
 export interface EventEnvelope {
   event_id: string;

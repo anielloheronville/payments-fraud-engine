@@ -151,7 +151,13 @@ export class LedgerService {
               status: action,
               ...(settlement.destination
                 ? { to_shard: settlement.destination }
-                : settlement.transaction.type === 'PURCHASE' && { fee_cents: feeOf(settlement) }),
+                : {
+                    amount_cents: Number(settlement.transaction.amount_cents),
+                    currency: settlement.transaction.currency,
+                    ...(settlement.transaction.type === 'PURCHASE' && {
+                      fee_cents: feeOf(settlement),
+                    }),
+                  }),
               trace_id: settlement.traceId,
             },
           })),

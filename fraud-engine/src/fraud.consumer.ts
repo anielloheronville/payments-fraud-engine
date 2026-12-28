@@ -4,7 +4,7 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Database, EventConsumer, Shard, TOPICS } from '@payments/shared';
+import { CONSUMER_GROUPS, Database, EventConsumer, Shard, TOPICS } from '@payments/shared';
 import type { Env } from './config.js';
 import { FraudService } from './fraud.service.js';
 
@@ -16,7 +16,7 @@ export class FraudConsumer implements OnApplicationBootstrap, BeforeApplicationS
     this.consumer = new EventConsumer(db, {
       shard,
       brokers: config.get('KAFKA_BROKERS', { infer: true }),
-      groupId: 'fraud-engine',
+      groupId: CONSUMER_GROUPS.fraud,
       topic: TOPICS.created,
       handle: (client, events) => fraud.handle(client, events),
     });

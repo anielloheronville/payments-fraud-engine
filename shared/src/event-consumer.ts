@@ -14,6 +14,12 @@ const UNAVAILABLE_DELAY_MS = 5_000;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 /** Quantas mensagens cabem em uma transação do banco. */
 const MAX_BATCH_SIZE = 500;
+/**
+ * De quanto em quanto tempo o Kafka fica sabendo o que já foi processado. O padrão é 5 s; com 1 s,
+ * a fila medida de fora (o que o grupo ainda não confirmou) erra por no máximo um segundo de
+ * movimento, e uma queda faz repetir menos mensagens.
+ */
+const COMMIT_INTERVAL_MS = 1_000;
 /** Limite do processamento uma a uma, bem abaixo dos 5 minutos em que o Kafka expulsa o consumer. */
 const ONE_BY_ONE_LIMIT_MS = 60_000;
 
@@ -84,7 +90,7 @@ export class EventConsumer {
     const topic = shard.scoped(this.options.topic);
     while (!this.stopping.signal.aborted) {
       const consumer = this.kafka.consumer({
-        kafkaJS: { groupId, fromBeginning: true },
+        kafkaJS: { groupId, fromBeginning: true, autoCommitInterval: COMMIT_INTERVAL_MS },
         'js.consumer.max.batch.size': MAX_BATCH_SIZE,
       });
       this.consumer = consumer;

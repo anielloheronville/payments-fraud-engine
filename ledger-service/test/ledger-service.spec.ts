@@ -88,7 +88,13 @@ describe('lançamento', () => {
         action: 'SETTLED',
         actor_id: 'ledger-service',
         old_state: { status: 'APPROVED' },
-        new_state: { status: 'SETTLED', fee_cents: 4485, trace_id: 'trace-teste' },
+        new_state: {
+          status: 'SETTLED',
+          amount_cents: 150_000,
+          currency: 'BRL',
+          fee_cents: 4485,
+          trace_id: 'trace-teste',
+        },
       },
     ]);
   });

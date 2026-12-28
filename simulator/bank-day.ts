@@ -5,10 +5,13 @@
 //   npm run simulate:day                             24 horas em 4 minutos, 1.200 operações/s
 //   npm run simulate:day -- --minutes 10 --rate 800  outra duração e outro ritmo médio
 //   npm run simulate:day -- --shards 2               banco dividido em 2 (até 4) por grupos de contas
+//   npm run simulate:day -- --wifi                   com a tela "Ao vivo" aberta para o celular
 //   npm run simulate -- --clean                      apaga o ambiente das simulações
 //
 // O ritmo médio é o que se compara com um banco: 1.200 operações por segundo, mantidas por 24
 // horas de verdade, seriam 104 milhões por dia.
+import { once } from 'node:events';
+import { createInterface } from 'node:readline/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import {
@@ -19,7 +22,13 @@ import {
   verifyClosing,
 } from './closing.ts';
 import { type DayTotals, planDay, type Refundable, runDay } from './day-load.ts';
-import { destroyEnvironment, simulationOptions, startEnvironment } from './environment.ts';
+import {
+  destroyEnvironment,
+  PANEL_PORTS,
+  simulationOptions,
+  startEnvironment,
+  startPanel,
+} from './environment.ts';
 import { createAccounts, CUSTOMERS } from './load.ts';
 import { verifyTransfers } from './transfers.ts';
 import {
@@ -47,6 +56,7 @@ const { values: args } = parseArgs({
     rate: { type: 'string', default: '1200' },
     shards: { type: 'string', default: '1' },
     'database-cpus': { type: 'string' },
+    wifi: { type: 'boolean', default: false },
   },
 });
 const minutes = Number(args.minutes);
@@ -80,6 +90,23 @@ await Promise.all(
 const { rows: customers } = await shards[0]!.admin.query<{ id: string }>(
   `SELECT id FROM accounts WHERE account_type = 'CUSTOMER' ORDER BY random() LIMIT 1000`,
 );
+if (args.wifi) {
+  const panel = await startPanel({
+    name: options.project,
+    apiUrl,
+    port: PANEL_PORTS.simulation,
+    onWifi: true,
+  });
+  console.log(`Tela ao vivo, para o celular na mesma rede Wi-Fi: ${panel}/#/ao-vivo`);
+  console.log('Entre com um dos tokens do transaction-api/.env.\n');
+  // Dá tempo de abrir a tela antes de o dia começar. Sem terminal, segue direto.
+  if (process.stdin.isTTY) {
+    const terminal = createInterface({ input: process.stdin, output: process.stdout });
+    await terminal.question('Enter começa o dia. ');
+    terminal.close();
+  }
+}
+
 const { rows: now } = await shards[0]!.admin.query<{ at: Date }>('SELECT clock_timestamp() AS at');
 const startedAt = performance.now();
 const totals = shards.map((): DayTotals => ({
@@ -149,7 +176,9 @@ while (sum(progress.map(({ decided }) => decided)) < accepted() || (await queueL
   await sleep(500);
   progress = await environment.progress();
 }
-environment.stopServices();
+// Com a tela aberta no celular, os serviços ficam de pé até o Ctrl+C: sem a API, ela não teria
+// de onde ler. O fechamento só consulta, e a fila já acabou.
+if (!args.wifi) environment.stopServices();
 
 console.log('Fechando o dia...\n');
 const hours = await measureHours(shards, plan, now[0]!.at);
@@ -270,6 +299,10 @@ if (worstDelayMs > MAX_GENERATOR_DELAY_MS) {
 }
 
 await environment.close();
+if (args.wifi) {
+  console.log('\nA tela ao vivo continua no ar. Ctrl+C encerra.');
+  await once(process, 'SIGINT');
+}
 process.exit(passed ? 0 : 1);
 
 function percentile95(values: number[]): number {

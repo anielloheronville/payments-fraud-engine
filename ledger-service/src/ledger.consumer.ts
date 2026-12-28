@@ -4,7 +4,7 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Database, EventConsumer, Shard, TOPICS } from '@payments/shared';
+import { CONSUMER_GROUPS, Database, EventConsumer, Shard, TOPICS } from '@payments/shared';
 import type { Env } from './config.js';
 import { LedgerService } from './ledger.service.js';
 import { TransfersService } from './transfers.service.js';
@@ -25,7 +25,7 @@ export class LedgerConsumer implements OnApplicationBootstrap, BeforeApplication
       new EventConsumer(db, {
         brokers,
         shard,
-        groupId: 'ledger-service',
+        groupId: CONSUMER_GROUPS.ledger,
         topic: TOPICS.approved,
         handle: (client, events) => ledger.handle(client, events),
       }),
@@ -35,7 +35,7 @@ export class LedgerConsumer implements OnApplicationBootstrap, BeforeApplication
         new EventConsumer(db, {
           brokers,
           shard,
-          groupId: 'ledger-transfers',
+          groupId: CONSUMER_GROUPS.transfers,
           topic: TOPICS.transfers,
           handle: (client, events) => transfers.handle(client, events),
         }),
