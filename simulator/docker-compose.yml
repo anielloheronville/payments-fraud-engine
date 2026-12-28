@@ -1,0 +1,20 @@
+# Ajustes sobre o ../docker-compose.yml, usados pelos ambientes de environment.ts.
+# Os limites deixam CPU e memória livres para o resto da máquina: com tetos maiores, o cache de
+# disco dos containers cresce até o Windows começar a paginar. A gravação em disco segue com
+# todas as garantias (fsync e synchronous_commit ligados), para que os números sejam honestos.
+services:
+  postgres:
+    command: >-
+      postgres
+      -c shared_buffers=${POSTGRES_BUFFERS:-1GB}
+      -c max_wal_size=8GB
+      -c wal_compression=lz4
+      -c random_page_cost=1.1
+      -c maintenance_work_mem=256MB
+      -c track_commit_timestamp=on
+    shm_size: 1g
+    mem_limit: ${POSTGRES_MEMORY:-2560m}
+    cpus: ${POSTGRES_CPUS:-4}
+  kafka:
+    mem_limit: 900m
+    cpus: 2

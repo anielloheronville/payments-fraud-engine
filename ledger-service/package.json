@@ -1,0 +1,21 @@
+{
+  "name": "ledger-service",
+  "version": "0.1.0",
+  "description": "Lança cada pagamento aprovado no livro-razão, em partidas dobradas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "nest build",
+    "start:dev": "nest start --watch",
+    "start:prod": "node dist/main.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/config": "^12.1.2",
+    "@nestjs/core": "^12.7.6",
+    "@payments/shared": "^0.1.0",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  }
+}

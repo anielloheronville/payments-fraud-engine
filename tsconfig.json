@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@payments/shared": ["./shared/src/index.ts"]
+    }
+  },
+  "exclude": ["**/node_modules", "**/dist", "risk-panel"],
+  "include": ["shared/src", "*/src", "*/test", "test", "simulator", "vitest.config.ts"]
+}

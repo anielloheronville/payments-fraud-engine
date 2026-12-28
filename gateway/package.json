@@ -1,0 +1,20 @@
+{
+  "name": "gateway",
+  "version": "0.1.0",
+  "description": "Manda cada pedido para a divisão do banco que cuida da conta e junta a fila dos analistas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "nest build",
+    "start:prod": "node dist/main.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/config": "^12.1.2",
+    "@nestjs/core": "^12.7.6",
+    "@nestjs/platform-express": "^12.7.6",
+    "@payments/shared": "^0.1.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  }
+}

@@ -1,0 +1,137 @@
+# Ambiente local do motor de pagamentos e detecção de fraude.
+#
+#   docker compose up -d          sobe tudo
+#   docker compose logs kafka-init   confere a criação dos tópicos
+#   docker compose down           para (mantém os dados)
+#   docker compose down -v        para e apaga os dados (necessário para reexecutar o init.sql)
+#
+# Todas as portas ficam presas em 127.0.0.1. As senhas padrão servem só para desenvolvimento;
+# para trocar portas ou senhas, defina as variáveis no ambiente ou em um arquivo .env.
+
+name: payments-fraud-engine
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: payments_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # Senha do usuário payments_app, lida pelo init.sql. É com ele que o NestJS deve conectar.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-payments_app}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      # -h 127.0.0.1: durante o init.sql o servidor temporário só atende por socket,
+      # então o container só fica "healthy" depois que o schema terminou de carregar.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d payments_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:4.3.2
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-9092}:9092"
+    environment:
+      # KRaft: um único nó acumula os papéis de broker e controller (sem Zookeeper).
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+
+      # Dois endereços: "kafka:29092" para containers, "127.0.0.1:9092" para o NestJS na sua máquina.
+      # Não use "localhost" aqui: ele também resolve para o IPv6 ::1, onde a porta não está
+      # publicada, e o cliente perde vários segundos por tentativa até acertar o endereço.
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://127.0.0.1:${KAFKA_PORT:-9092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+
+      # Com um só broker, os tópicos internos precisam de fator de replicação 1.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+      # Um nome de tópico digitado errado deve falhar, e não criar um tópico novo em silêncio.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 15s
+
+  # Cria os tópicos e termina. Pode rodar de novo sem efeito colateral.
+  #
+  #   Tópico         Quem publica                       Quem consome
+  #   created.v1     Transaction API                    Fraud Engine
+  #   approved.v1    Fraud Engine OU revisão manual     Ledger, notificações
+  #   flagged.v1     Fraud Engine                       Painel de risco
+  #   rejected.v1    Revisão manual                     Notificações
+  #   dlq.v1         Qualquer consumer                  Reprocessamento
+  #   transfers.v1   Ledger de outra divisão            Ledger (só com o banco dividido)
+  #
+  # A chave é account_id (ordem garantida por conta dentro de cada tópico); na DLQ é event_id. Em
+  # transfers.v1 é a conta desta divisão que recebe o dinheiro ou a resposta.
+  #
+  # Com SHARD_COUNT maior que 1, cada divisão do banco tem os seus tópicos, com o prefixo shard-N.
+  kafka-init:
+    image: apache/kafka:4.3.2
+    environment:
+      SHARD_COUNT: ${SHARD_COUNT:-1}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        create() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
+            --create --if-not-exists --topic "$$1" --partitions "$$2" --replication-factor 1 \
+            --config retention.ms="$$3"
+        }
+        SETE_DIAS=604800000
+        TRINTA_DIAS=2592000000
+        for shard in $$(seq "$$SHARD_COUNT"); do
+          prefix=""
+          if [ "$$SHARD_COUNT" -gt 1 ]; then prefix="shard-$$shard."; fi
+          create "$$prefix"payments.transactions.created.v1  6 $$SETE_DIAS
+          create "$$prefix"payments.transactions.approved.v1 6 $$SETE_DIAS
+          create "$$prefix"payments.transactions.flagged.v1  3 $$SETE_DIAS
+          create "$$prefix"payments.transactions.rejected.v1 3 $$SETE_DIAS
+          create "$$prefix"payments.transactions.dlq.v1      3 $$TRINTA_DIAS
+          if [ "$$SHARD_COUNT" -gt 1 ]; then
+            create "$$prefix"payments.transfers.v1           6 $$SETE_DIAS
+          fi
+        done
+        echo "Tópicos disponíveis:"
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
+
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.5.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${KAFKA_UI_PORT:-8081}:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: payments-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+
+volumes:
+  postgres_data:
+  kafka_data:

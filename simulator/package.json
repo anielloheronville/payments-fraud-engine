@@ -1,0 +1,12 @@
+{
+  "name": "simulator",
+  "version": "0.1.0",
+  "description": "Simula grandes volumes e um dia de banco, e confere cada operação",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@confluentinc/kafka-javascript": "^1.11.1",
+    "@payments/shared": "^0.1.0",
+    "pg": "^8.23.1"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@payments/shared",
+  "version": "0.1.0",
+  "description": "Banco, outbox e consumer Kafka usados por todos os serviços",
+  "private": true,
+  "type": "module",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "scripts": {
+    "build": "tsc --declaration"
+  },
+  "dependencies": {
+    "@confluentinc/kafka-javascript": "^1.11.1",
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/config": "^12.1.2",
+    "pg": "^8.23.1"
+  }
+}

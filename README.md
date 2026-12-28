@@ -1,0 +1,149 @@
+# Motor de pagamentos e detecção de fraude
+
+Simulação do núcleo de um banco digital: compras com cartão, Pix, depósitos, estornos, análise de
+risco e contabilidade em partidas dobradas, com serviços que conversam por eventos no Kafka.
+
+**Stack:** Node.js, TypeScript, NestJS, Apache Kafka, PostgreSQL, React, Tailwind CSS e Docker.
+
+> **In English:** an event-driven payments core built as a portfolio project. It covers card
+> purchases, instant transfers (Pix), refunds, fraud rules with manual review, a double-entry ledger
+> and account-based sharding. Built with NestJS, Kafka, PostgreSQL and React. All data is synthetic.
+
+![Painel do analista de risco, com a fila de transações suspeitas e o detalhe de uma delas](docs/painel.png)
+
+## Como funciona
+
+```mermaid
+flowchart LR
+    client([Cliente]) -->|HTTP| api[Transaction API]
+    api -->|created| fraud[Fraud Engine]
+    fraud -->|approved| ledger[Ledger Service]
+    fraud -->|flagged| review{{Revisão manual}}
+    analyst([Analista]) --> panel[Painel React] --> review
+    review -->|approved| ledger
+    review -->|rejected| rejected([Recusada])
+    ledger --> entries[(Partidas dobradas)]
+```
+
+1. A **Transaction API** reserva o saldo e grava a transação e o evento na mesma transação SQL.
+2. O **Fraud Engine** avalia três regras: valor alto, muitas transações seguidas e total alto em
+   poucos minutos. O que passa é aprovado; o resto vai para um analista.
+3. O **Ledger Service** lança o débito e os créditos e atualiza os saldos.
+4. No **painel de risco**, o analista vê qual regra foi violada e aprova ou recusa. A decisão fica
+   registrada com o nome e o motivo.
+
+## Decisões de engenharia
+
+| Problema | Solução | Onde ver |
+|---|---|---|
+| O serviço cai depois de gravar no banco e antes de publicar no Kafka | Transactional outbox: o evento é gravado junto com a transação e publicado em seguida | [`outbox-relay.ts`](transaction-api/src/outbox/outbox-relay.ts) |
+| O cliente repete o pedido e paga duas vezes | `Idempotency-Key` obrigatória; a repetição devolve a transação original | [`transactions.service.ts`](transaction-api/src/transactions/transactions.service.ts) |
+| O Kafka entrega a mesma mensagem mais de uma vez | O evento processado é registrado na transação SQL da regra de negócio | [`event-consumer.ts`](shared/src/event-consumer.ts) |
+| Uma mensagem inválida trava a fila | O lote é refeito uma a uma e só a mensagem com problema vai para a DLQ. Banco fora do ar pausa o consumo, sem usar a DLQ | [`event-consumer.ts`](shared/src/event-consumer.ts) |
+| Dinheiro criado ou perdido por erro de código | O próprio PostgreSQL recusa lançamento desequilibrado, saldo negativo e alteração no ledger ou na auditoria | [`init.sql`](db/init.sql) |
+| Vazamento de dados de cartão | A API só aceita token, sem campo para número completo ou CVV. O IP vira HMAC e não é gravado | [`create-transaction.dto.ts`](transaction-api/src/transactions/create-transaction.dto.ts) |
+| Um único banco de dados vira o limite | Contas separadas em 256 grupos fixos, distribuídos entre divisões (shards), cada uma com seu PostgreSQL | [`shards.ts`](shared/src/shards.ts) |
+| Transferência entre dois bancos de dados | Saga: cada lado fecha contra uma conta de dinheiro em trânsito. Se um para, o dinheiro espera e segue depois | [`transfers.service.ts`](ledger-service/src/transfers.service.ts) |
+
+## Resultados medidos
+
+Tudo foi medido em **um notebook** (Intel Core Ultra 7 258V, 32 GB), com dados sintéticos e todos os
+serviços na mesma máquina. Os números servem para comparar decisões, não para prever produção.
+
+**Carga de 2 milhões de operações, sem divisão**
+
+- 4 milhões de eventos no Kafka, nenhuma mensagem na DLQ e nenhuma decisão de risco errada.
+- 1.983.710 pagamentos aprovados, todos lançados uma única vez, com débitos iguais aos créditos.
+- 2.087 operações por segundo até o ledger.
+
+**Um dia de banco em 4 minutos**, com pico de salários às 6h e de compras no almoço
+
+| | 2 divisões | 4 divisões |
+|---|---|---|
+| Operações | 276.838 | 276.763 |
+| Passaram de uma divisão para outra | 42% | 63% |
+| Conferências do fechamento | 26 de 26 | 36 de 36 |
+| Até o ledger no almoço (p95) | 2,4 s | 4,8 s |
+
+Com 4 divisões o tempo piorou: o processador do notebook ficou acima de 90% na maior parte do dia. O
+ganho esperado com cada divisão em sua própria máquina ainda não foi medido.
+
+**Conferência das partidas dobradas:** trocar o gatilho por linha por um gatilho por comando levou o
+ledger de 2.561 para 3.074 operações por segundo (+20%).
+
+## Como rodar
+
+Requisitos: Node.js 22.18 ou mais novo e Docker.
+
+```bash
+npm install
+cp transaction-api/.env.example transaction-api/.env
+cp fraud-engine/.env.example fraud-engine/.env
+cp ledger-service/.env.example ledger-service/.env
+
+docker compose up -d --wait postgres kafka kafka-ui
+docker compose run --rm kafka-init
+docker compose exec -T postgres psql -U postgres -d payments_db < db/dev-accounts.sql
+
+npm run dev
+```
+
+O comando `<` funciona no Bash e no Git Bash, mas não no PowerShell.
+
+| Endereço | O que é |
+|---|---|
+| http://localhost:5173 | Painel do analista. O token de exemplo está em `RISK_ANALYSTS`, no `transaction-api/.env` |
+| http://localhost:3000 | Transaction API |
+| http://localhost:8081 | Kafka UI |
+
+Um depósito, um Pix e o saldo:
+
+```bash
+curl -X POST http://localhost:3000/v1/deposits \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: deposito-1' \
+  -d '{"accountId":"550e8400-e29b-41d4-a716-446655440000","amountCents":1000000}'
+
+curl -X POST http://localhost:3000/v1/pix \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: pix-1' \
+  -d '{"accountId":"550e8400-e29b-41d4-a716-446655440000","destinationAccountId":"550e8400-e29b-41d4-a716-446655440002","amountCents":2500}'
+
+curl http://localhost:3000/v1/accounts/550e8400-e29b-41d4-a716-446655440000/balance
+```
+
+Um Pix acima de R$ 5.000,00 cai na fila do analista.
+
+### Simulações e banco dividido
+
+```bash
+npm run simulate                       # 1 milhão de operações
+npm run simulate:day                   # um dia de banco em 4 minutos
+npm run simulate:day -- --shards 2     # o mesmo dia, com o banco dividido em 2
+npm run simulate -- --clean            # apaga o ambiente das simulações
+npm run dev:shards                     # 2 divisões, com gateway e painel em http://localhost:5174
+```
+
+## Testes
+
+```bash
+npm test
+npm run typecheck
+npm run lint
+```
+
+São 129 testes. Os de integração usam PostgreSQL e Kafka de verdade, em containers próprios, e parte
+deles derruba o banco ou o Kafka de propósito para conferir a recuperação.
+
+## Limites conhecidos
+
+- O Pix acontece entre contas deste banco. Não há integração com o SPI nem com o DICT.
+- A API não autentica clientes; só o analista de risco tem token.
+- O cuidado com dados de cartão segue princípios do PCI DSS, mas o projeto não passou por
+  certificação.
+- As regras de fraude são limites fixos, sem aprendizado de máquina.
+- O Kafka local tem um só broker, sem replicação.
+- Não há ferramenta para mover grupos de contas entre divisões.
+- O projeto nunca rodou em produção.
+
+## Sobre o desenvolvimento
+
+Projeto de portfólio desenvolvido com apoio de IA (Claude Code).
