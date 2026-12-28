@@ -1,13 +1,14 @@
-# Motor de pagamentos e detecção de fraude
+# Contrapartida
 
-Simulação do núcleo de um banco digital: compras com cartão, Pix, depósitos, estornos, análise de
+[English](README.en.md)
+
+**Motor de pagamentos e detecção de fraude orientado a eventos.** Na contabilidade, todo débito tem a
+sua contrapartida: é a regra que este projeto protege, mesmo quando um serviço cai no meio do caminho.
+
+É a simulação do núcleo de um banco digital: compras com cartão, Pix, depósitos, estornos, análise de
 risco e contabilidade em partidas dobradas, com serviços que conversam por eventos no Kafka.
 
 **Stack:** Node.js, TypeScript, NestJS, Apache Kafka, PostgreSQL, React, Tailwind CSS e Docker.
-
-> **In English:** an event-driven payments core built as a portfolio project. It covers card
-> purchases, instant transfers (Pix), refunds, fraud rules with manual review, a double-entry ledger
-> and account-based sharding. Built with NestJS, Kafka, PostgreSQL and React. All data is synthetic.
 
 ![Painel do analista de risco, com a fila de transações suspeitas e o detalhe de uma delas](docs/painel.png)
 
