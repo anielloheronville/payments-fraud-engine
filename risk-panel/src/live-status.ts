@@ -14,6 +14,10 @@ const RATE_SECONDS = 30;
 export type Level = 'good' | 'serious' | 'critical' | 'idle';
 
 export interface Alert {
+  /** O mesmo problema mantém a chave enquanto durar, ainda que os números do texto mudem. */
+  key: 'api' | 'shards' | 'kafka' | 'stalled' | 'outbox' | 'transit' | 'late' | 'deadLetters';
+  /** Nome curto do problema, para o histórico e para a notificação. */
+  title: string;
   level: 'serious' | 'critical';
   text: string;
 }
@@ -35,6 +39,11 @@ export interface Assessment {
   /** Parte das operações liquidadas no prazo: do último minuto ou, sem nada nele, da janela. */
   onTime: { share: number; times: SettleTimes; period: 'recent' | 'window' } | null;
   alerts: Alert[];
+  /**
+   * Há quanto tempo nada é liquidado, com eventos esperando. Nessa hora o percentual no prazo
+   * engana: só conta o que foi liquidado antes da parada.
+   */
+  halted: { seconds: number; waiting: number } | null;
   /** Etapas por onde o pagamento passa, com os eventos que esperam em cada uma. */
   stages: Stage[];
   bottleneck: Stage | null;
@@ -87,11 +96,14 @@ export function assess(snapshot: LiveSnapshot): Assessment {
   const bottleneck = slowest.delaySeconds >= 1 ? slowest : null;
 
   const alerts: Alert[] = [];
-  const add = (level: Alert['level'], text: string) => alerts.push({ level, text });
+  const add = (key: Alert['key'], title: string, level: Alert['level'], text: string) =>
+    alerts.push({ key, title, level, text });
 
   const missing = snapshot.unavailableShards ?? [];
   if (missing.length > 0) {
     add(
+      'shards',
+      'Divisão fora do ar',
       'critical',
       missing.length === 1
         ? `A divisão ${missing[0]} do banco está fora do ar. Os números dela não entram na soma.`
@@ -100,6 +112,8 @@ export function assess(snapshot: LiveSnapshot): Assessment {
   }
   if (!queues.kafka) {
     add(
+      'kafka',
+      'Kafka sem resposta',
       'critical',
       'O Kafka não responde. Os pagamentos continuam sendo aceitos e ficam guardados no banco até ele voltar.',
     );
@@ -109,13 +123,20 @@ export function assess(snapshot: LiveSnapshot): Assessment {
   const arriving = sum(series.received.slice(-2));
   const quiet = series.settled.slice(-buckets(STALLED_SECONDS) - 1);
   const stalled = sum(quiet) === 0 && waiting > 3 * arriving;
+  const lastSettled = series.settled.findLastIndex((settled) => settled > 0);
+  const quietSeconds =
+    lastSettled < 0
+      ? snapshot.windowSeconds
+      : (series.settled.length - 1 - lastSettled) * bucketSeconds;
+  const halted = stalled ? { seconds: quietSeconds, waiting } : null;
   if (stalled) {
-    const lastSettled = series.settled.findLastIndex((settled) => settled > 0);
     const since =
       lastSettled < 0
         ? `nos últimos ${duration(snapshot.windowSeconds)}`
-        : `há ${duration((series.settled.length - 1 - lastSettled) * bucketSeconds)}`;
+        : `há ${duration(quietSeconds)}`;
     add(
+      'stalled',
+      'Liquidação parada',
       'critical',
       `Nada foi liquidado ${since}, e há ${plural(waiting, 'evento esperando', 'eventos esperando')}. Verifique esta etapa: ${(bottleneck ?? largest).label}.`,
     );
@@ -124,6 +145,8 @@ export function assess(snapshot: LiveSnapshot): Assessment {
   const [outboxSlow, outboxStuck] = OUTBOX_SECONDS;
   if (queues.outbox.oldestSeconds >= outboxSlow) {
     add(
+      'outbox',
+      'Publicação atrasada',
       queues.outbox.oldestSeconds >= outboxStuck ? 'critical' : 'serious',
       `Há eventos esperando publicação há ${duration(queues.outbox.oldestSeconds)}. Verifique o Kafka e a Transaction API.`,
     );
@@ -131,6 +154,8 @@ export function assess(snapshot: LiveSnapshot): Assessment {
   const [transitSlow, transitStuck] = TRANSIT_SECONDS;
   if (queues.inTransit.oldestSeconds >= transitSlow) {
     add(
+      'transit',
+      'Dinheiro em trânsito parado',
       queues.inTransit.oldestSeconds >= transitStuck ? 'critical' : 'serious',
       `Há dinheiro em trânsito entre divisões há ${duration(queues.inTransit.oldestSeconds)}. Verifique o ledger da divisão de destino.`,
     );
@@ -144,8 +169,10 @@ export function assess(snapshot: LiveSnapshot): Assessment {
   if (late && !stalled) {
     const where = bottleneck
       ? `A maior espera está nesta etapa: ${bottleneck.label} (${plural(bottleneck.count, 'evento', 'eventos')}).`
-      : 'Nenhuma etapa acumula fila: a demora está no processamento.';
+      : 'Nenhuma etapa acumula fila agora.';
     add(
+      'late',
+      'Fora do prazo',
       'serious',
       `Só ${percent(onTime.share)} das operações ${PERIODS[period]} ficaram no prazo. ${where}`,
     );
@@ -154,13 +181,15 @@ export function assess(snapshot: LiveSnapshot): Assessment {
   const deadLetters = queues.kafka?.deadLetters ?? 0;
   if (deadLetters > 0) {
     add(
+      'deadLetters',
+      'Eventos na fila de erros',
       'serious',
       `${plural(deadLetters, 'evento está', 'eventos estão')} na fila de erros (DLQ): não foram processados e precisam de análise.`,
     );
   }
 
   alerts.sort((a, b) => Number(b.level === 'critical') - Number(a.level === 'critical'));
-  const result = { onTime, alerts, stages, bottleneck, rate };
+  const result = { onTime, alerts, halted, stages, bottleneck, rate };
   if (alerts.some(({ level }) => level === 'critical')) {
     return { ...result, level: 'critical', title: 'Com falha' };
   }

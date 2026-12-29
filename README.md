@@ -33,7 +33,8 @@ flowchart LR
 4. No **painel de risco**, o analista vê qual regra foi violada e aprova ou recusa. A decisão fica
    registrada com o nome e o motivo.
 5. Na tela **Ao vivo** do mesmo painel, quem opera o banco vê se as operações estão sendo liquidadas
-   no prazo, em qual etapa elas esperam e o que depende de uma pessoa. Ela cabe no celular.
+   no prazo, em qual etapa elas esperam e o que depende de uma pessoa. Ela cabe no celular e avisa
+   com som e vibração quando algo para.
 
 ![Tela ao vivo durante um dia de banco simulado em ritmo reduzido: 100% das operações no prazo, o gráfico de operações por segundo e a fila de cada etapa](docs/ao-vivo.png)
 
@@ -145,7 +146,19 @@ use só em uma rede de confiança.
 A meta da tela é interna, 95% das operações liquidadas em até 3 s. O prazo pode ser trocado em
 `SETTLE_TARGET_MS`.
 
-<img src="docs/ao-vivo-celular.png" alt="A tela ao vivo no celular: situação, percentual no prazo e gráficos" width="300">
+**Alertas.** Cada problema fica registrado com a hora em que começou e a hora em que acabou. O botão
+"Avisar com som e vibração" faz a tela chamar a atenção quando um problema aparece, piora ou é
+resolvido. Um indicador que oscila em torno do limite não vira uma sequência de avisos: o problema
+precisa aparecer em duas leituras seguidas para avisar e sumir de cinco para ser dado como resolvido.
+
+Os avisos tocam com a tela aberta. Com o celular bloqueado, o navegador pausa a página; para avisar
+nesse caso seria preciso um serviço de notificações, que o projeto não tem.
+
+<img src="docs/ao-vivo-celular.png" alt="A tela ao vivo no celular: situação, percentual no prazo e alertas" width="300"> <img src="docs/ao-vivo-alerta.png" alt="A mesma tela com o Kafka pausado de propósito: com falha há 30 s, três alertas e o registro com a hora de cada um" width="300">
+
+Na segunda foto, o Kafka foi pausado de propósito por meio minuto, com depósitos chegando. O alerta
+apareceu em menos de 10 segundos, nenhum depósito foi recusado e todos foram liquidados depois que
+o Kafka voltou.
 
 ## Testes
 
@@ -155,7 +168,7 @@ npm run typecheck
 npm run lint
 ```
 
-São 152 testes. Os de integração usam PostgreSQL e Kafka de verdade, em containers próprios, e parte
+São 162 testes. Os de integração usam PostgreSQL e Kafka de verdade, em containers próprios, e parte
 deles derruba o banco ou o Kafka de propósito para conferir a recuperação.
 
 ## Limites conhecidos
@@ -168,6 +181,7 @@ deles derruba o banco ou o Kafka de propósito para conferir a recuperação.
 - O Kafka local tem um só broker, sem replicação.
 - Não há ferramenta para mover grupos de contas entre divisões.
 - A tela ao vivo no celular usa HTTP sem criptografia: serve para a rede de casa, não para a internet.
+- Os alertas só tocam com a tela aberta. Não há notificação com o celular bloqueado.
 - O projeto nunca rodou em produção.
 
 ## Sobre o desenvolvimento

@@ -37,7 +37,8 @@ flowchart LR
 4. In the **risk panel**, the analyst sees which rule was broken and approves or rejects. The decision
    is stored with a name and a reason.
 5. On the **live screen** of the same panel, whoever runs the bank sees whether transactions are
-   settling on time, at which step they are waiting and what needs a person. It fits on a phone.
+   settling on time, at which step they are waiting and what needs a person. It fits on a phone and
+   alerts with sound and vibration when something stops.
 
 ![Live screen during a simulated day of banking at a reduced rate: 100% of transactions on time, the transactions-per-second chart and the queue at each step](docs/ao-vivo.png)
 
@@ -109,7 +110,7 @@ live screen is at http://localhost:5173/#/ao-vivo.
 npm run simulate                     # 1 million transactions
 npm run simulate:day                 # a full day of banking in 4 minutes
 npm run simulate:day -- --shards 2   # the same day, with the bank split in 2
-npm test                             # 152 tests, against real PostgreSQL and Kafka containers
+npm test                             # 162 tests, against real PostgreSQL and Kafka containers
 ```
 
 Some tests take down the database or Kafka on purpose to check recovery.
@@ -129,7 +130,19 @@ on a trusted network only.
 The screen's target is an internal one, 95% of transactions settled within 3 s. The time limit can be
 changed in `SETTLE_TARGET_MS`.
 
-<img src="docs/ao-vivo-celular.png" alt="The live screen on a phone: status, share on time and charts" width="300">
+**Alerts.** Each problem is logged with the time it started and the time it ended. A button makes
+the screen call for attention, with sound and vibration, when a problem appears, gets worse or is
+resolved. A metric that hovers around its limit does not turn into a stream of alerts: a problem has
+to show up in two readings in a row to alert, and be gone for five to count as resolved.
+
+Alerts only sound while the screen is open. With the phone locked, the browser pauses the page;
+alerting in that case would need a notification service, which the project does not have.
+
+<img src="docs/ao-vivo-celular.png" alt="The live screen on a phone: status, share on time and alerts" width="300"> <img src="docs/ao-vivo-alerta.png" alt="The same screen with Kafka paused on purpose: failing for 30 s, three alerts and the log with the time of each one" width="300">
+
+In the second picture, Kafka was paused on purpose for half a minute while deposits kept coming. The
+alert showed up in under 10 seconds, no deposit was rejected and all of them settled once Kafka was
+back.
 
 ## Known limits
 
@@ -141,6 +154,7 @@ changed in `SETTLE_TARGET_MS`.
 - The local Kafka has a single broker and no replication.
 - There is no tool to move account groups between shards.
 - The live screen on a phone uses plain HTTP: it is meant for a home network, not for the internet.
+- Alerts only sound while the screen is open. There is no notification when the phone is locked.
 - The project has never run in production.
 
 ## About the development

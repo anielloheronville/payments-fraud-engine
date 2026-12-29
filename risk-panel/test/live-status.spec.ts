@@ -92,8 +92,8 @@ it('com o banco parado, a etapa a verificar é a de maior fila', () => {
   expect(result.bottleneck).toMatchObject({ key: 'ledger', delaySeconds: Infinity });
 });
 
-it('atraso sem fila é demora no processamento', () => {
-  expect(texts(bank({ onTime: 0.9 }))[0]).toContain('a demora está no processamento');
+it('atraso sem fila diz que não há fila agora', () => {
+  expect(texts(bank({ onTime: 0.9 }))[0]).toContain('Nenhuma etapa acumula fila agora.');
 });
 
 it('uma fila que o movimento de um segundo explica não é gargalo', () => {
@@ -111,6 +111,9 @@ it('sem nenhuma liquidação e com fila, é falha, com a etapa a verificar', () 
   );
   // A falha explica o atraso: um aviso só.
   expect(result.alerts).toHaveLength(1);
+  // O número de destaque passa a ser o tempo parado, e não o percentual de antes da parada.
+  expect(result.halted).toEqual({ seconds: 30, waiting: 1_200 });
+  expect(assess(bank({})).halted).toBeNull();
 });
 
 it('uma operação que acabou de chegar com o banco parado não é falha', () => {
@@ -149,6 +152,15 @@ it('dinheiro em trânsito parado e evento na DLQ pedem atenção', () => {
   expect(texts(bank({ queues: kafka({ deadLetters: 1 }) }))).toEqual([
     '1 evento está na fila de erros (DLQ): não foram processados e precisam de análise.',
   ]);
+});
+
+it('cada problema tem uma chave que não muda com os números do texto', () => {
+  const keys = (snapshot: LiveSnapshot) => assess(snapshot).alerts.map(({ key }) => key);
+  const waiting = (oldestSeconds: number) =>
+    bank({ onTime: 0.5, queues: { outbox: { count: 3, oldestSeconds }, kafka: null } });
+  expect(keys(waiting(40))).toEqual(['kafka', 'outbox', 'late']);
+  expect(keys(waiting(8))).toEqual(['kafka', 'outbox', 'late']);
+  expect(assess(waiting(8)).alerts[0]).toMatchObject({ title: 'Kafka sem resposta' });
 });
 
 it('sem movimento não é problema', () => {

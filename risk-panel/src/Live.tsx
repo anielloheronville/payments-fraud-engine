@@ -1,10 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type AlertEvent, type AlertLog, EMPTY_LOG, track } from './alert-log';
+import { announce, enableSignals, testSignal } from './alert-signal';
 import { type Api, ApiError, type LiveSnapshot } from './api';
 import { clock, compact, count, duration, money, percent, shortMoney, shortTime } from './format';
 import { Header } from './Header';
 import { LiveChart } from './LiveChart';
 import {
+  type Alert,
   type Assessment,
   assess,
   type Level,
@@ -16,6 +19,27 @@ import { ROUTES } from './route';
 import { Tile } from './Summary';
 
 const REFRESH_MS = 2_000;
+const PAGE_TITLE = document.title;
+/** O registro dura o mesmo que a sessão do analista; a escolha do som fica para a próxima vez. */
+const LOG_KEY = 'risk-panel.alert-log';
+const SOUND_KEY = 'risk-panel.alert-sound';
+
+/** Sem a API, a tela para de atualizar: quem a acompanha precisa saber que não vê mais nada. */
+const API_DOWN: Alert = {
+  key: 'api',
+  title: 'API sem resposta',
+  level: 'critical',
+  text: 'O painel não consegue falar com a API. Os números da tela pararam de atualizar.',
+};
+
+function savedLog(): AlertLog {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(LOG_KEY) ?? 'null') as AlertLog | null;
+    return saved?.events ? saved : EMPTY_LOG;
+  } catch {
+    return EMPTY_LOG;
+  }
+}
 
 interface Props {
   api: Api;
@@ -35,6 +59,55 @@ export function Live({ api, analyst, onSignOut }: Props) {
     : live.error instanceof ApiError
       ? live.error.message
       : 'Sem conexão com a API';
+  const assessment = useMemo(() => snapshot && assess(snapshot), [snapshot]);
+
+  // Com a API fora, os problemas que já existiam continuam valendo: ninguém viu que acabaram.
+  const known = assessment?.alerts;
+  const alerts = useMemo(
+    () => (live.isError ? [API_DOWN, ...(known ?? [])] : known),
+    [live.isError, known],
+  );
+  const reading = live.isError ? `falha-${live.errorUpdatedAt}` : snapshot?.at;
+  const log = useRef<AlertLog>(null);
+  log.current ??= savedLog();
+  const [events, setEvents] = useState(log.current.events);
+  const [sound, setSound] = useState(() => localStorage.getItem(SOUND_KEY) === 'on');
+  useEffect(() => {
+    if (!alerts || !reading) return;
+    const next = track(log.current!, alerts, reading, Date.now());
+    if (next.log === log.current) return;
+    log.current = next.log;
+    sessionStorage.setItem(LOG_KEY, JSON.stringify(next.log));
+    if (next.fresh.length === 0) return;
+    setEvents(next.log.events);
+    if (sound) next.fresh.forEach(announce);
+  }, [alerts, reading, sound]);
+
+  // A escolha vale ao reabrir a página, mas o som só volta depois do primeiro toque nela.
+  useEffect(() => {
+    if (!sound) return;
+    const unlock = () => void enableSignals().catch(() => undefined);
+    window.addEventListener('pointerdown', unlock, { once: true });
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, [sound]);
+  async function toggleSound() {
+    if (!sound) {
+      await enableSignals().catch(() => undefined);
+      testSignal();
+    }
+    localStorage.setItem(SOUND_KEY, sound ? 'off' : 'on');
+    setSound(!sound);
+  }
+
+  // Quem deixou a aba em segundo plano vê o problema no título dela.
+  const alerting = alerts !== undefined && alerts.length > 0;
+  const headline = live.isError ? API_DOWN.title : assessment?.title;
+  useEffect(() => {
+    document.title = alerting ? `▲ ${headline} · Ao vivo` : 'Ao vivo';
+    return () => {
+      document.title = PAGE_TITLE;
+    };
+  }, [alerting, headline]);
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-4 p-4">
@@ -45,9 +118,16 @@ export function Live({ api, analyst, onSignOut }: Props) {
         updatedAt={live.dataUpdatedAt}
         onSignOut={onSignOut}
       />
-      {snapshot ? (
+      {snapshot && assessment ? (
         // Com a atualização falhando, os últimos números continuam na tela, esmaecidos.
-        <Board snapshot={snapshot} stale={live.isError} />
+        <Board
+          snapshot={snapshot}
+          assessment={assessment}
+          stale={live.isError}
+          events={events}
+          sound={sound}
+          onSound={() => void toggleSound()}
+        />
       ) : (
         <p className="p-6 text-center text-ink-soft">
           {live.isError ? 'Não foi possível carregar os números.' : 'Carregando…'}
@@ -57,16 +137,52 @@ export function Live({ api, analyst, onSignOut }: Props) {
   );
 }
 
-function Board({ snapshot, stale }: { snapshot: LiveSnapshot; stale: boolean }) {
-  const assessment = assess(snapshot);
+interface BoardProps {
+  snapshot: LiveSnapshot;
+  assessment: Assessment;
+  stale: boolean;
+  events: AlertEvent[];
+  sound: boolean;
+  onSound: () => void;
+}
+
+function Board({ snapshot, assessment, stale, events, sound, onSound }: BoardProps) {
+  const [situation, inView] = useInView();
+  const [mark, color] = MARKS[assessment.level];
+  const active = assessment.alerts.length;
   return (
-    <main className={`grid gap-4 lg:grid-cols-3 ${stale ? 'opacity-60' : ''}`}>
-      <Situation snapshot={snapshot} assessment={assessment} />
-      <Charts snapshot={snapshot} />
-      <Totals snapshot={snapshot} />
-      <Queues snapshot={snapshot} assessment={assessment} />
-    </main>
+    <>
+      {/* No celular, quem rolou a tela para baixo continua vendo que há um problema. */}
+      {active > 0 && !inView && (
+        <button
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          className="sticky top-2 z-10 rounded-lg border border-line bg-surface px-3 py-2 text-left font-medium shadow-md"
+        >
+          <span className={color}>{mark}</span> {assessment.title}: {active}{' '}
+          {active === 1 ? 'alerta' : 'alertas'}. Ver
+        </button>
+      )}
+      <main className={`grid gap-4 lg:grid-cols-3 ${stale ? 'opacity-60' : ''}`}>
+        <Situation ref={situation} snapshot={snapshot} assessment={assessment} />
+        <AlertHistory events={events} sound={sound} onSound={onSound} />
+        <Charts snapshot={snapshot} />
+        <Totals snapshot={snapshot} />
+        <Queues snapshot={snapshot} assessment={assessment} />
+      </main>
+    </>
   );
+}
+
+/** Diz se o elemento aparece na tela. Antes de medir, considera que sim. */
+function useInView(): [(element: HTMLElement | null) => (() => void) | undefined, boolean] {
+  const [inView, setInView] = useState(true);
+  const ref = useCallback((element: HTMLElement | null) => {
+    if (!element) return;
+    const observer = new IntersectionObserver(([entry]) => setInView(entry!.isIntersecting));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, inView];
 }
 
 const MARKS: Record<Level, [mark: string, color: string]> = {
@@ -76,9 +192,15 @@ const MARKS: Record<Level, [mark: string, color: string]> = {
   idle: ['○', 'text-ink-soft'],
 };
 
+interface SituationProps {
+  ref: React.Ref<HTMLElement>;
+  snapshot: LiveSnapshot;
+  assessment: Assessment;
+}
+
 /** A resposta que vem antes de qualquer número: está no prazo? Se não, o que fazer. */
-function Situation({ snapshot, assessment }: { snapshot: LiveSnapshot; assessment: Assessment }) {
-  const { onTime, alerts } = assessment;
+function Situation({ ref, snapshot, assessment }: SituationProps) {
+  const { onTime, alerts, halted } = assessment;
   const { boundsMs } = snapshot.settleTimes;
   const [mark, color] = MARKS[assessment.level];
   const within = (share: number) => {
@@ -89,20 +211,30 @@ function Situation({ snapshot, assessment }: { snapshot: LiveSnapshot; assessmen
   };
 
   return (
-    <section aria-label="Situação" className="rounded-xl border border-line bg-surface p-4">
+    <section
+      ref={ref}
+      aria-label="Situação"
+      className="rounded-xl border border-line bg-surface p-4 lg:col-start-1 lg:row-start-1"
+    >
       <p className="text-base font-semibold">
         <span className={color}>{mark}</span> {assessment.title}
       </p>
+      {/* Com tudo parado, o que importa é há quanto tempo: o percentual só conta o que saiu antes. */}
       <p className="mt-3 text-5xl leading-none font-semibold">
-        {onTime ? percent(onTime.share) : '—'}
+        {halted ? duration(halted.seconds) : onTime ? percent(onTime.share) : '—'}
       </p>
       <p className="mt-2">
-        {onTime
-          ? `das operações ${PERIODS[onTime.period]} foram liquidadas em até ${shortTime(snapshot.targetMs)}.`
-          : `Nenhuma operação liquidada nos últimos ${duration(snapshot.windowSeconds)}.`}{' '}
-        <span className="text-ink-soft">Meta: {percent(OBJECTIVE)}.</span>
+        {halted
+          ? `sem liquidar nenhuma operação, com ${count(halted.waiting)} ${halted.waiting === 1 ? 'evento esperando' : 'eventos esperando'}.`
+          : onTime
+            ? `das operações ${PERIODS[onTime.period]} foram liquidadas em até ${shortTime(snapshot.targetMs)}.`
+            : `Nenhuma operação liquidada nos últimos ${duration(snapshot.windowSeconds)}.`}{' '}
+        <span className="text-ink-soft">
+          Meta: {percent(OBJECTIVE)}
+          {halted && ` em até ${shortTime(snapshot.targetMs)}`}.
+        </span>
       </p>
-      {onTime && (
+      {onTime && !halted && (
         <p className="mt-1 text-ink-soft">
           Metade {within(0.5)}; 95% {within(0.95)}.
         </p>
@@ -110,14 +242,74 @@ function Situation({ snapshot, assessment }: { snapshot: LiveSnapshot; assessmen
 
       {alerts.length > 0 && (
         <ul className="mt-4 flex flex-col gap-2 border-t border-line pt-3">
-          {alerts.map(({ level, text }) => (
-            <li key={text} className="flex gap-2">
+          {alerts.map(({ key, level, text }) => (
+            <li key={key} className="flex gap-2">
               <span className={MARKS[level][1]}>{MARKS[level][0]}</span>
               <span>{text}</span>
             </li>
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+const EVENT_MARKS: Record<AlertEvent['kind'], (level: Alert['level']) => [string, string]> = {
+  opened: (level) => MARKS[level],
+  worsened: () => MARKS.critical,
+  resolved: () => MARKS.good,
+};
+const EVENT_PREFIX = { opened: '', worsened: 'Piorou: ', resolved: 'Resolvido: ' };
+
+interface AlertHistoryProps {
+  events: AlertEvent[];
+  sound: boolean;
+  onSound: () => void;
+}
+
+/** O que aconteceu enquanto ninguém olhava, e o botão que faz a tela chamar a atenção. */
+function AlertHistory({ events, sound, onSound }: AlertHistoryProps) {
+  const signals = 'vibrate' in navigator ? 'som e vibração' : 'som';
+  return (
+    <section
+      aria-label="Alertas"
+      className="rounded-xl border border-line bg-surface p-4 lg:col-span-2 lg:col-start-2 lg:row-start-2"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Alertas</h2>
+        <button
+          aria-pressed={sound}
+          onClick={onSound}
+          className="rounded-lg border border-line px-3 py-1.5 aria-pressed:bg-accent-wash aria-pressed:font-medium"
+        >
+          {sound ? `Avisando com ${signals}` : `Avisar com ${signals}`}
+        </button>
+      </div>
+      {events.length === 0 ? (
+        <p className="mt-2 text-ink-soft">Nenhum alerta desde que esta tela foi aberta.</p>
+      ) : (
+        <ol className="mt-2">
+          {events.slice(0, 8).map(({ at, kind, key, title, level, text }) => {
+            const [mark, color] = EVENT_MARKS[kind](level);
+            return (
+              <li key={`${at}-${key}-${kind}`} className="flex gap-2 border-t border-line py-2">
+                <span className="text-ink-soft tabular-nums">{clock(at)}</span>
+                <span className={color}>{mark}</span>
+                <span>
+                  <strong className="font-semibold">
+                    {EVENT_PREFIX[kind]}
+                    {title}.
+                  </strong>{' '}
+                  {text}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <p className="mt-2 text-xs text-ink-soft">
+        Os avisos tocam com esta tela aberta. Com o celular bloqueado, o navegador pausa a página.
+      </p>
     </section>
   );
 }
@@ -171,7 +363,7 @@ function Charts({ snapshot }: { snapshot: LiveSnapshot }) {
   return (
     <section
       aria-label={`Últimos ${duration(snapshot.windowSeconds)}`}
-      className="rounded-xl border border-line bg-surface p-4 lg:col-span-2 lg:row-span-2"
+      className="rounded-xl border border-line bg-surface p-4 lg:col-span-2 lg:col-start-2 lg:row-start-1"
     >
       <div
         ref={ref}
