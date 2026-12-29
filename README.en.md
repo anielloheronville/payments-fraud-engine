@@ -114,7 +114,7 @@ live screen is at http://localhost:5173/#/ao-vivo.
 npm run simulate                     # 1 million transactions
 npm run simulate:day                 # a full day of banking in 4 minutes
 npm run simulate:day -- --shards 2   # the same day, with the bank split in 2
-npm test                             # 189 tests, against real PostgreSQL and Kafka containers
+npm test                             # 190 tests, against real PostgreSQL and Kafka containers
 ```
 
 Some tests take down the database or Kafka on purpose to check recovery.
@@ -177,6 +177,10 @@ To turn it on:
 npm run alerts:test     # a test notice to the phone
 npm run start:alerts    # the notifier, in another terminal, with `npm run dev` running
 ```
+
+To make a tap on the notification open the live screen, also set `PANEL_URL` to the panel address
+the phone can reach: on the local network, the one `npm run dev:wifi` prints. The screen opens in a
+new tab and asks for the analyst token, because the panel does not keep the login on the device.
 
 With no channel configured, the notifier only writes the alerts to its own log. With the bank split
 into shards, point `LIVE_URL` at the gateway.

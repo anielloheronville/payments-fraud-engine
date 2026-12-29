@@ -38,7 +38,7 @@ it('lê a tela com o próprio token e avisa o celular quando o Kafka cai', async
     ALERT_CHANNEL: 'ntfy',
     NTFY_URL: phone.url,
     NTFY_TOPIC: TOPIC,
-    PANEL_URL: 'http://10.0.0.5:5175/#/ao-vivo',
+    PANEL_URL: 'http://10.0.0.5:5175',
   });
 
   await watcher.tick();
@@ -133,6 +133,17 @@ it('o aviso de teste sai pelo canal configurado', async () => {
     title: 'Teste do vigia de alertas',
     priority: 3,
   });
+});
+
+it('completa o endereço do painel com a tela "Ao vivo"', () => {
+  const panel = (PANEL_URL?: string) => validateEnv({ LIVE_TOKEN: TOKEN, PANEL_URL }).PANEL_URL;
+  // No arquivo .env, o que vem depois de um # é comentário: o endereço chega sem o final.
+  expect(panel('http://10.0.0.5:5175/')).toBe('http://10.0.0.5:5175/#/ao-vivo');
+  expect(panel('http://10.0.0.5:5175')).toBe('http://10.0.0.5:5175/#/ao-vivo');
+  expect(panel('https://banco.example/painel/')).toBe('https://banco.example/painel/#/ao-vivo');
+  expect(panel('http://10.0.0.5:5175/#/ao-vivo')).toBe('http://10.0.0.5:5175/#/ao-vivo');
+  expect(panel()).toBe('');
+  expect(() => panel('painel do banco')).toThrow('PANEL_URL deve ser um endereço HTTP');
 });
 
 it('recusa subir com o canal ntfy sem tópico, ou com um tópico fácil de adivinhar', () => {

@@ -1,3 +1,4 @@
+import { LIVE_SCREEN } from '@payments/shared/alerts';
 import { EnvReader } from '@payments/shared/env';
 
 export interface Env {
@@ -9,10 +10,25 @@ export interface Env {
   NTFY_TOPIC: string;
   NTFY_TOKEN: string;
   WEBHOOK_URL: string;
-  /** Endereço da tela "Ao vivo", aberto ao tocar na notificação. Vazio quando não há. */
+  /**
+   * Endereço da tela "Ao vivo", aberto ao tocar na notificação. Vazio quando não há. Na
+   * configuração vai só o endereço do painel: a tela é completada aqui.
+   */
   PANEL_URL: string;
   ALERT_MIN_GAP_SECONDS: number;
   ALERT_REMINDER_SECONDS: number;
+}
+
+/**
+ * O link do aviso abre a tela "Ao vivo", e não a revisão, que é a tela inicial do painel. O final
+ * do endereço é completado aqui porque não dá para confiar nele vindo do arquivo .env: lá, o que
+ * vem depois de um # sem aspas é comentário, e o endereço chegaria cortado.
+ */
+function liveScreen(panel: string): string {
+  if (!URL.canParse(panel)) return panel;
+  const url = new URL(panel);
+  if (url.hash === '') url.hash = LIVE_SCREEN;
+  return url.href;
 }
 
 export function validateEnv(raw: Record<string, unknown>): Env {
@@ -35,7 +51,8 @@ export function validateEnv(raw: Record<string, unknown>): Env {
         : '',
     NTFY_TOKEN: reader.optional('NTFY_TOKEN') ?? '',
     WEBHOOK_URL: channel === 'webhook' ? reader.url('WEBHOOK_URL') : '',
-    PANEL_URL: reader.optional('PANEL_URL') === undefined ? '' : reader.url('PANEL_URL'),
+    PANEL_URL:
+      reader.optional('PANEL_URL') === undefined ? '' : liveScreen(reader.url('PANEL_URL')),
     ALERT_MIN_GAP_SECONDS: reader.integer('ALERT_MIN_GAP_SECONDS', {
       fallback: 15,
       min: 0,
