@@ -187,3 +187,7 @@ deles derruba o banco ou o Kafka de propósito para conferir a recuperação.
 ## Sobre o desenvolvimento
 
 Projeto de portfólio desenvolvido com apoio de IA (Claude Code).
+
+## Licença
+
+[MIT](LICENSE). Pode usar, copiar e modificar o código, mantendo o aviso de autoria.
