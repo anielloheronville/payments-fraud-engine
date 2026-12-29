@@ -160,3 +160,7 @@ back.
 ## About the development
 
 Portfolio project built with AI assistance (Claude Code).
+
+## License
+
+[MIT](LICENSE). You may use, copy and modify the code, as long as the copyright notice is kept.
