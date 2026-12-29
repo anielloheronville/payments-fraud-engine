@@ -1,9 +1,10 @@
+import { LIVE_SCREEN } from '@payments/shared/alerts';
 import { useSyncExternalStore } from 'react';
 
 export type Route = 'review' | 'live';
 
 /** A tela vem do endereço, e assim o link do "Ao vivo" pode ficar salvo no celular. */
-export const ROUTES: Record<Route, string> = { review: '#/', live: '#/ao-vivo' };
+export const ROUTES: Record<Route, string> = { review: '#/', live: LIVE_SCREEN };
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);

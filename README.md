@@ -193,6 +193,10 @@ npm run alerts:test     # um aviso de teste para o celular
 npm run start:alerts    # o vigia, em outro terminal, com o `npm run dev` no ar
 ```
 
+Para o toque na notificação abrir a tela "Ao vivo", defina também `PANEL_URL` com o endereço do
+painel que o celular alcança: na rede local, o que o `npm run dev:wifi` mostra. A tela abre em uma
+aba nova e pede o token do analista, porque o painel não guarda o login no aparelho.
+
 Sem canal configurado, o vigia só registra os alertas no próprio log. Com o banco dividido, aponte
 `LIVE_URL` para o gateway.
 
@@ -210,7 +214,7 @@ npm run typecheck
 npm run lint
 ```
 
-São 189 testes. Os de integração usam PostgreSQL e Kafka de verdade, em containers próprios, e parte
+São 190 testes. Os de integração usam PostgreSQL e Kafka de verdade, em containers próprios, e parte
 deles derruba o banco ou o Kafka de propósito para conferir a recuperação.
 
 ## Limites conhecidos

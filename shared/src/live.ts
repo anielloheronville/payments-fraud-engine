@@ -1,3 +1,9 @@
+/**
+ * O final do endereço que abre a tela "Ao vivo" no painel. O painel escolhe a tela por ele, e o
+ * vigia de alertas monta com ele o link do aviso.
+ */
+export const LIVE_SCREEN = '#/ao-vivo';
+
 /** Do que a tela "Ao vivo" é feita. A API de cada divisão responde isto, e o gateway soma. */
 export interface LiveSnapshot {
   /** Horário da leitura, pelo relógio do banco de dados. */
