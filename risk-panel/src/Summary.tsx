@@ -1,25 +1,27 @@
 import type { ReviewQueue } from './api';
-import { elapsed, money } from './format';
+import { useLocale } from './language';
 
 export function Summary({ summary }: { summary: ReviewQueue['summary'] | undefined }) {
+  const { t, f } = useLocale();
+  const { money } = f;
+  const labels = t.review.summary;
   const [main, ...others] = summary?.amounts ?? [];
   return (
     <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Tile label="Na fila" value={summary?.count.toLocaleString('pt-BR')} />
+      <Tile label={labels.inQueue} value={summary && f.number(summary.count)} />
       <Tile
-        label="Valor em análise"
+        label={labels.amount}
         value={summary && money(main?.amountCents ?? 0, main?.currency ?? 'BRL')}
         note={others
           .map(({ currency, amountCents }) => `+ ${money(amountCents, currency)}`)
           .join(' ')}
       />
+      <Tile label={labels.multipleRules} value={summary && f.number(summary.multipleRules)} />
       <Tile
-        label="Violam mais de uma regra"
-        value={summary?.multipleRules.toLocaleString('pt-BR')}
-      />
-      <Tile
-        label="Maior espera"
-        value={summary && (summary.oldestCreatedAt ? elapsed(summary.oldestCreatedAt) : 'Nenhuma')}
+        label={labels.longestWait}
+        value={
+          summary && (summary.oldestCreatedAt ? f.elapsed(summary.oldestCreatedAt) : labels.none)
+        }
       />
     </dl>
   );

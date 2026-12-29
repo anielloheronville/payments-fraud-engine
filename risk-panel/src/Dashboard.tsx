@@ -13,12 +13,13 @@ import {
   ApiError,
   createApi,
   type QueueSort,
+  type ReviewItem,
   type ReviewQueue,
   type RiskRule,
 } from './api';
 import type { Session } from './App';
-import { money } from './format';
 import { Header } from './Header';
+import { useLocale, useTitle } from './language';
 import { Live } from './Live';
 import { Queue } from './Queue';
 import { Review } from './Review';
@@ -70,17 +71,25 @@ function Workspace(props: WorkspaceProps) {
   return useRoute() === 'live' ? <Live {...props} /> : <ReviewDesk {...props} />;
 }
 
+/** A decisão que acabou de ser tomada, para o aviso do cabeçalho. */
+interface Decided {
+  approved: boolean;
+  item: ReviewItem | undefined;
+}
+
 function ReviewDesk({ api, analyst, onSignOut }: WorkspaceProps) {
+  const { t, f } = useLocale();
+  useTitle(t.header.titles.review);
   const client = useQueryClient();
   const [sort, setSort] = useState<QueueSort>('risk');
   const [rule, setRule] = useState<RiskRule | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
+  const [decided, setDecided] = useState<Decided | null>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => setNotice(''), NOTICE_MS);
+    const timer = setTimeout(() => setDecided(null), NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [decided]);
 
   const queue = useQuery({
     queryKey: ['queue', sort, rule],
@@ -92,14 +101,8 @@ function ReviewDesk({ api, analyst, onSignOut }: WorkspaceProps) {
   /** Tira a transação decidida da lista e abre a próxima, para o analista seguir a fila. */
   async function handleDecided(id: string, status: string) {
     const index = items.findIndex((item) => item.id === id);
-    const decided = items[index];
     const next = items[index + 1] ?? items[index - 1];
-    const label = status === 'APPROVED' ? 'aprovado' : 'rejeitado';
-    setNotice(
-      decided
-        ? `Pagamento de ${money(decided.amountCents, decided.currency)} ${label}.`
-        : `Pagamento ${label}.`,
-    );
+    setDecided({ approved: status === 'APPROVED', item: items[index] });
     setSelectedId(next && next.id !== id ? next.id : null);
 
     // Uma atualização já em curso traria de volta a transação que acabou de sair.
@@ -116,9 +119,16 @@ function ReviewDesk({ api, analyst, onSignOut }: WorkspaceProps) {
       <Header
         route="review"
         analyst={analyst}
-        problem={queue.isError ? 'Sem conexão com a API' : undefined}
+        problem={queue.isError ? t.noConnection : undefined}
         updatedAt={queue.dataUpdatedAt}
-        notice={notice}
+        notice={
+          decided
+            ? t.review.decided(
+                decided.approved,
+                decided.item ? f.money(decided.item.amountCents, decided.item.currency) : null,
+              )
+            : undefined
+        }
         onSignOut={onSignOut}
       />
 
@@ -146,9 +156,7 @@ function ReviewDesk({ api, analyst, onSignOut }: WorkspaceProps) {
           />
         ) : (
           <div className="hidden place-items-center rounded-xl border border-dashed border-line text-ink-soft lg:grid">
-            {items.length > 0
-              ? 'Escolha uma transação da fila para analisar.'
-              : 'Nada para analisar agora.'}
+            {items.length > 0 ? t.review.choose : t.review.nothing}
           </div>
         )}
       </main>

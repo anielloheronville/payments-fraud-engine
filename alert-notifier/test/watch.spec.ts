@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import type { Language } from '@payments/shared/alerts';
 import { type Notice, type Reading, START, watch, type WatchPolicy } from '../src/watch.js';
 import { bank, DEAD_LETTERS, KAFKA_DOWN } from './support.js';
 
@@ -6,12 +7,12 @@ const POLICY: WatchPolicy = { minGapMs: 15_000, remindAfterMs: 300_000 };
 const SECOND = 1_000;
 
 /** Passa uma leitura a cada 2 s, como o vigia faz, e junta os avisos que saíram. */
-function run(readings: Reading[], policy = POLICY, stepMs = 2 * SECOND) {
+function run(readings: Reading[], policy = POLICY, stepMs = 2 * SECOND, language: Language = 'pt') {
   let state = START;
   const notices: (Notice & { second: number })[] = [];
   readings.forEach((reading, index) => {
     const now = index * stepMs;
-    const result = watch(state, stamped(reading, now), now, policy);
+    const result = watch(state, stamped(reading, now), now, policy, language);
     state = result.state;
     if (result.notice) notices.push({ ...result.notice, second: now / SECOND });
   });
@@ -177,4 +178,40 @@ it('sem conseguir ler a API, avisa que está cego e mantém os problemas que con
 
 it('uma leitura que falha sozinha não vira aviso', () => {
   expect(run([healthy, apiDown, ...repeat(healthy, 10)])).toEqual([]);
+});
+
+it('em inglês, os avisos saem nos mesmos momentos, com os textos em inglês', () => {
+  const readings = [...repeat(kafkaDown, 160), ...repeat(healthy, 8)];
+  const [portuguese, english] = [run(readings), run(readings, POLICY, 2 * SECOND, 'en')];
+  const moments = (notices: typeof english) =>
+    notices.map(({ second, urgency }) => ({ second, urgency }));
+  expect(moments(english)).toEqual(moments(portuguese));
+
+  expect(english.map(({ title }) => title)).toEqual([
+    'Kafka not responding',
+    'Still open: Kafka not responding',
+    'Resolved: Kafka not responding',
+  ]);
+  expect(english[0]!.text).toContain('Payments are still accepted');
+  expect(english[1]!.text).toMatch(/^Open for 5 min\. Kafka is not responding\./);
+  expect(english[2]!.text).toBe('Lasted 5 min.\nNo open alerts.');
+});
+
+it('em inglês, a falha de leitura e o que continua aberto também saem em inglês', () => {
+  const blind: Reading = { failure: 'no connection' };
+  const notices = run(
+    [...repeat(deadLetters, 3), ...repeat(blind, 12), ...repeat(deadLetters, 8)],
+    POLICY,
+    2 * SECOND,
+    'en',
+  );
+  expect(notices.map(({ title }) => title)).toEqual([
+    'Events in the dead-letter queue',
+    'API not responding',
+    'Resolved: API not responding',
+  ]);
+  expect(notices[1]!.text).toBe(
+    "The notifier cannot read the bank's status (no connection). Until it can, it sees no other problem.",
+  );
+  expect(notices[2]!.text).toContain('Still open: Events in the dead-letter queue.');
 });

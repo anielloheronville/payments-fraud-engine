@@ -1,6 +1,11 @@
 import type { LiveSnapshot } from '@payments/shared/alerts';
+import type { Texts } from './texts';
 
-export type RiskRule = 'HIGH_AMOUNT' | 'VELOCITY_COUNT' | 'VELOCITY_AMOUNT';
+/** Na ordem em que aparecem nos filtros da fila. */
+export const RISK_RULES = ['HIGH_AMOUNT', 'VELOCITY_COUNT', 'VELOCITY_AMOUNT'] as const;
+export type RiskRule = (typeof RISK_RULES)[number];
+/** As regras cujo limite é um valor em dinheiro, e não uma quantidade de transações. */
+export const MONEY_RULES: ReadonlySet<RiskRule> = new Set(['HIGH_AMOUNT', 'VELOCITY_AMOUNT']);
 export type TransactionType = 'PURCHASE' | 'PIX';
 export type QueueSort = 'risk' | 'oldest';
 export type Decision = 'APPROVE' | 'REJECT';
@@ -59,11 +64,18 @@ export interface ReviewDetail extends ReviewItem {
 export class ApiError extends Error {
   constructor(
     readonly status: number,
-    message: string,
+    /** O que a API explicou, em português. Nulo quando quem respondeu não foi ela. */
+    readonly fromApi: string | null,
   ) {
-    super(message);
+    super(fromApi ?? `HTTP ${status}`);
     this.name = 'ApiError';
   }
+}
+
+/** O que dizer de uma chamada que falhou, no idioma da tela. */
+export function explain(error: unknown, t: Texts): string {
+  if (!(error instanceof ApiError)) return t.noConnection;
+  return error.fromApi === null ? t.noAnswer : t.refused(error.status, error.fromApi);
 }
 
 export type Api = ReturnType<typeof createApi>;
@@ -77,7 +89,7 @@ export function createApi(token: string) {
       signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     });
-    if (!response.ok) throw new ApiError(response.status, await errorMessage(response));
+    if (!response.ok) throw new ApiError(response.status, await explanation(response));
     return (await response.json()) as T;
   }
 
@@ -98,8 +110,8 @@ export function createApi(token: string) {
 }
 
 /** Com a API fora do ar, quem responde é o proxy, e o corpo não é JSON. */
-async function errorMessage(response: Response): Promise<string> {
+async function explanation(response: Response): Promise<string | null> {
   const body = (await response.json().catch(() => null)) as { message?: string | string[] } | null;
   if (Array.isArray(body?.message)) return body.message.join('; ');
-  return body?.message ?? 'A API não respondeu. Tente de novo em instantes.';
+  return body?.message ?? null;
 }

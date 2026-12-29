@@ -73,6 +73,14 @@ it('depois de cinco leituras sem o problema, avisa que acabou e quanto durou', (
   expect(read([[kafka], [kafka]], log).fresh.flat()).toEqual(['opened:kafka']);
 });
 
+it('diz quanto o problema durou no idioma pedido', () => {
+  let log = EMPTY_LOG;
+  [[kafka], [kafka], [kafka], [], [], [], [], []].forEach((alerts, index) => {
+    log = track(log, alerts, `leitura-${index}`, 1_000_000 + index * 2_000, 'en').log;
+  });
+  expect(log.events[0]).toMatchObject({ kind: 'resolved', text: 'Lasted 4 s.' });
+});
+
 it('acompanha cada problema por conta própria', () => {
   const { fresh } = read([[kafka], [kafka, outbox(6)], [outbox(8)], [outbox(9)]]);
   expect(fresh).toEqual([[], ['opened:kafka'], ['opened:outbox'], []]);

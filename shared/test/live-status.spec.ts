@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { LiveSnapshot } from '../src/live.js';
 import { assess, settledWithin } from '../src/live-status.js';
-import { percent } from '../src/text.js';
+import { count, duration, percent } from '../src/text.js';
 
 const BOUNDS = [500, 1_000, 3_000, 10_000];
 type Queues = LiveSnapshot['queues'];
@@ -186,4 +186,58 @@ it('nunca arredonda o prazo para cima', () => {
   expect(percent(0.9996)).toBe('99,9%');
   expect(percent(0.949)).toBe('94,9%');
   expect(percent(1)).toBe('100%');
+});
+
+it('em inglês, os problemas são os mesmos e só os textos mudam', () => {
+  const stopped = bank({
+    settled: quietFor(6),
+    queues: { kafka: null, outbox: { count: 1_200, oldestSeconds: 40 } },
+  });
+  const [portuguese, english] = [assess(stopped), assess(stopped, 'en')];
+  const rules = ({ alerts, level, halted }: typeof english) => ({
+    level,
+    halted,
+    alerts: alerts.map(({ key, level }) => ({ key, level })),
+  });
+  expect(rules(english)).toEqual(rules(portuguese));
+
+  expect(english.title).toBe('Failing');
+  expect(english.alerts.map(({ title }) => title)).toEqual([
+    'Kafka not responding',
+    'Settlement stalled',
+    'Publishing delayed',
+  ]);
+  expect(english.alerts.map(({ text }) => text)).toEqual([
+    'Kafka is not responding. Payments are still accepted and stay in the database until it is back.',
+    'Nothing has been settled for 30 s, and 1,200 events are waiting. Check this step: Publishing to Kafka.',
+    'Events have been waiting to be published for 40 s. Check Kafka and the Transaction API.',
+  ]);
+});
+
+it('em inglês, diz o atraso, a etapa de maior espera e a fila de erros', () => {
+  expect(assess(bank({}), 'en').title).toBe('On time');
+  const late = assess(bank({ onTime: 0.8, queues: kafka({ fraud: 12, ledger: 500 }) }), 'en');
+  expect(late).toMatchObject({ title: 'Running late', bottleneck: { label: 'Ledger' } });
+  expect(late.alerts[0]).toMatchObject({
+    title: 'Settling late',
+    text: 'Only 80% of the transactions in the last minute settled on time. The longest wait is at this step: Ledger (500 events).',
+  });
+  const dead = (deadLetters: number) =>
+    assess(bank({ queues: kafka({ deadLetters }) }), 'en').alerts[0]!.text;
+  expect(dead(1)).toBe(
+    '1 event is in the dead-letter queue (DLQ): it was not processed and needs a look.',
+  );
+  expect(dead(3)).toContain('3 events are in the dead-letter queue (DLQ): they were not');
+  expect(assess(bank({ unavailableShards: [2, 3] }), 'en').alerts[0]!.text).toBe(
+    'Shards 2, 3 of the bank are down. Their numbers are not in the totals.',
+  );
+});
+
+it('escreve números e tempos do jeito de cada idioma', () => {
+  expect([count(1_200), count(1_200, 'en')]).toEqual(['1.200', '1,200']);
+  expect([count(2.5), count(2.5, 'en')]).toEqual(['2,5', '2.5']);
+  expect([percent(0.9996), percent(0.9996, 'en')]).toEqual(['99,9%', '99.9%']);
+  expect([duration(200), duration(200, 'en')]).toEqual(['3 min', '3 min']);
+  expect([duration(90_000), duration(90_000, 'en')]).toEqual(['1 dia', '1 day']);
+  expect([duration(200_000), duration(200_000, 'en')]).toEqual(['2 dias', '2 days']);
 });

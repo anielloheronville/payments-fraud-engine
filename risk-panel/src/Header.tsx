@@ -1,3 +1,5 @@
+import { useLocale } from './language';
+import { LanguageSwitch } from './LanguageSwitch';
 import { type Route, ROUTES } from './route';
 
 interface Props {
@@ -10,13 +12,16 @@ interface Props {
   onSignOut: () => void;
 }
 
-const TITLES: Record<Route, string> = { live: 'Ao vivo', review: 'Revisão de risco' };
-
 export function Header({ route, analyst, problem, updatedAt, notice, onSignOut }: Props) {
+  const { t } = useLocale();
+  const { titles } = t.header;
   return (
     <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <h1 className="sr-only">{TITLES[route]}</h1>
-      <nav aria-label="Telas" className="flex gap-1 rounded-lg border border-line bg-surface p-1">
+      <h1 className="sr-only">{titles[route]}</h1>
+      <nav
+        aria-label={t.header.screens}
+        className="flex gap-1 rounded-lg border border-line bg-surface p-1"
+      >
         {(['live', 'review'] as const).map((name) => (
           <a
             key={name}
@@ -24,7 +29,7 @@ export function Header({ route, analyst, problem, updatedAt, notice, onSignOut }
             aria-current={name === route ? 'page' : undefined}
             className="rounded-md px-3 py-1.5 text-ink-soft aria-[current=page]:bg-accent-wash aria-[current=page]:font-semibold aria-[current=page]:text-ink"
           >
-            {TITLES[name]}
+            {titles[name]}
           </a>
         ))}
       </nav>
@@ -34,8 +39,9 @@ export function Header({ route, analyst, problem, updatedAt, notice, onSignOut }
       </p>
       <div className="ml-auto flex items-center gap-3">
         <span className="text-ink-soft max-sm:hidden">{analyst}</span>
+        <LanguageSwitch />
         <button onClick={onSignOut} className="rounded-lg border border-line px-3 py-1.5">
-          Sair
+          {t.header.signOut}
         </button>
       </div>
     </header>
@@ -43,18 +49,19 @@ export function Header({ route, analyst, problem, updatedAt, notice, onSignOut }
 }
 
 function Updated({ problem, updatedAt }: { problem?: string; updatedAt: number }) {
-  const time = updatedAt > 0 ? new Date(updatedAt).toLocaleTimeString('pt-BR') : null;
+  const { t, f } = useLocale();
+  const time = updatedAt > 0 ? f.clock(updatedAt) : null;
   if (problem) {
     return (
       <p role="alert" className="font-medium">
         <span className="text-critical">▲</span> {problem}
-        {time && `; dados das ${time}`}
+        {time && t.header.dataFrom(time)}
       </p>
     );
   }
   return (
     <p className="text-ink-soft">
-      <span className="text-good">●</span> {time ? `Atualizado às ${time}` : 'Carregando…'}
+      <span className="text-good">●</span> {time ? t.header.updated(time) : t.loading}
     </p>
   );
 }

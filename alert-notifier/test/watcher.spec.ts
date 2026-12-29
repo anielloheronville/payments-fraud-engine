@@ -135,6 +135,40 @@ it('o aviso de teste sai pelo canal configurado', async () => {
   });
 });
 
+it('com ALERT_LANGUAGE=en, o celular recebe os avisos em inglês', async () => {
+  const api = await serve(() => ({ status: 401 }));
+  const phone = await serve(() => ({ status: 200 }));
+  const watcher = watcherFor({
+    LIVE_URL: `${api.url}/v1/live`,
+    ALERT_CHANNEL: 'ntfy',
+    ALERT_LANGUAGE: 'en',
+    NTFY_URL: phone.url,
+    NTFY_TOPIC: TOPIC,
+  });
+
+  await watcher.sendTest();
+  await watcher.tick();
+  await watcher.tick();
+  await watcher.delivered();
+
+  expect(phone.received.map(({ body }) => body)).toMatchObject([
+    { title: 'Alert notifier test', priority: 3 },
+    {
+      title: 'API not responding',
+      message: expect.stringContaining('(token refused)'),
+      priority: 5,
+    },
+  ]);
+});
+
+it('os avisos saem em português quando o idioma não é dito, e só em idioma conhecido', () => {
+  const language = (ALERT_LANGUAGE?: string) =>
+    validateEnv({ LIVE_TOKEN: TOKEN, ALERT_LANGUAGE }).ALERT_LANGUAGE;
+  expect(language()).toBe('pt');
+  expect(language('en')).toBe('en');
+  expect(() => language('fr')).toThrow('ALERT_LANGUAGE deve ser pt ou en');
+});
+
 it('completa o endereço do painel com a tela "Ao vivo"', () => {
   const panel = (PANEL_URL?: string) => validateEnv({ LIVE_TOKEN: TOKEN, PANEL_URL }).PANEL_URL;
   // No arquivo .env, o que vem depois de um # é comentário: o endereço chega sem o final.

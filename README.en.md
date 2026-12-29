@@ -11,9 +11,9 @@ risk analysis and a double-entry ledger, with services that talk through Kafka e
 
 **Stack:** Node.js, TypeScript, NestJS, Apache Kafka, PostgreSQL, React, Tailwind CSS and Docker.
 
-Code comments and the risk panel are in Portuguese.
+Code comments are in Portuguese. The risk panel and the alert notices come in Portuguese and English.
 
-![Risk analyst panel, showing the queue of suspicious transactions and the details of one of them](docs/painel.png)
+![Risk analyst panel, showing the queue of suspicious transactions and the details of one of them](docs/painel-en.png)
 
 ## How it works
 
@@ -42,7 +42,7 @@ flowchart LR
 6. The **alert notifier** watches the same status from outside the API and notifies the phone of
    whoever is on call, even with the screen locked.
 
-![Live screen during a simulated day of banking at a reduced rate: 100% of transactions on time, the transactions-per-second chart and the queue at each step](docs/ao-vivo.png)
+![Live screen during a rehearsal at about 16 deposits per second: 100% of transactions on time, the transactions-per-second chart and the queue at each step](docs/ao-vivo-en.png)
 
 ## Engineering decisions
 
@@ -110,11 +110,14 @@ The panel runs at http://localhost:5173 (sample tokens are in `RISK_ANALYSTS`, i
 `transaction-api/.env`), the API at http://localhost:3000 and Kafka UI at http://localhost:8081. The
 live screen is at http://localhost:5173/#/ao-vivo.
 
+The panel opens in English or Portuguese, following the browser language. The PT / EN switch in the
+header changes it on the spot, and `?lang=en` in the address opens it in English.
+
 ```bash
 npm run simulate                     # 1 million transactions
 npm run simulate:day                 # a full day of banking in 4 minutes
 npm run simulate:day -- --shards 2   # the same day, with the bank split in 2
-npm test                             # 190 tests, against real PostgreSQL and Kafka containers
+npm test                             # 203 tests, against real PostgreSQL and Kafka containers
 ```
 
 Some tests take down the database or Kafka on purpose to check recovery.
@@ -142,7 +145,7 @@ to show up in two readings in a row to alert, and be gone for five to count as r
 The screen's alerts only sound while it is open. With the phone locked, the browser pauses the page,
 and the alert notifier described below takes over.
 
-<img src="docs/ao-vivo-celular.png" alt="The live screen on a phone: status, share on time and alerts" width="300"> <img src="docs/ao-vivo-alerta.png" alt="The same screen with Kafka paused on purpose: failing for 30 s, three alerts and the log with the time of each one" width="300">
+<img src="docs/ao-vivo-celular-en.png" alt="The live screen on a phone: status, share on time and alerts" width="300"> <img src="docs/ao-vivo-alerta-en.png" alt="The same screen with Kafka paused on purpose: failing for 30 s, three alerts and the log with the time of each one" width="300">
 
 In the second picture, Kafka was paused on purpose for half a minute while deposits kept coming. The
 alert showed up in under 10 seconds, no deposit was rejected and all of them settled once Kafka was
@@ -163,8 +166,8 @@ The **alert notifier** (`alert-notifier`) is a separate service:
 The first notice about a problem goes out at once. Whatever changes in the next 15 s arrives
 together, in a single notice; a critical problem only waits if the previous notice was already
 urgent. A critical problem that stays open is repeated every 5 minutes. On ntfy, critical notices
-use the highest priority and resolved ones arrive silently. The notice text is in Portuguese, like
-the panel.
+use the highest priority and resolved ones arrive silently. Notices are in Portuguese by
+default; set `ALERT_LANGUAGE=en` for English.
 
 To turn it on:
 

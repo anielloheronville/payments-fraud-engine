@@ -109,6 +109,9 @@ O comando `<` funciona no Bash e no Git Bash, mas não no PowerShell.
 | http://localhost:3000 | Transaction API |
 | http://localhost:8081 | Kafka UI |
 
+O painel abre em português ou em inglês, conforme o idioma do navegador. O botão PT / EN, no
+cabeçalho, troca na hora, e `?lang=en` no endereço abre direto em inglês.
+
 Um depósito, um Pix e o saldo:
 
 ```bash
@@ -179,7 +182,7 @@ O **vigia de alertas** (`alert-notifier`) é um serviço à parte:
 O primeiro aviso de um problema sai na hora. O que mudar nos 15 s seguintes chega junto, em um aviso
 só; um problema crítico só espera se o aviso anterior já era urgente. Um problema crítico que
 continua aberto é lembrado a cada 5 minutos. No ntfy, o crítico vai com a prioridade mais alta, e o
-resolvido chega sem som.
+resolvido chega sem som. Os avisos saem em português; com `ALERT_LANGUAGE=en`, em inglês.
 
 Para ligar no celular:
 
@@ -214,7 +217,7 @@ npm run typecheck
 npm run lint
 ```
 
-São 190 testes. Os de integração usam PostgreSQL e Kafka de verdade, em containers próprios, e parte
+São 203 testes. Os de integração usam PostgreSQL e Kafka de verdade, em containers próprios, e parte
 deles derruba o banco ou o Kafka de propósito para conferir a recuperação.
 
 ## Limites conhecidos

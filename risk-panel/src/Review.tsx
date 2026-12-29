@@ -1,16 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import type { Api, ReviewDetail, RiskReason } from './api';
+import { type Api, explain, MONEY_RULES, type ReviewDetail, type RiskReason } from './api';
 import { DecisionForm } from './DecisionForm';
-import {
-  ACCOUNT_STATUS,
-  date,
-  dateTime,
-  money,
-  RULES,
-  TRANSACTION_STATUS,
-  TRANSACTION_TYPE,
-} from './format';
+import { useLocale } from './language';
 import { Score } from './Score';
 
 interface Props {
@@ -21,6 +13,7 @@ interface Props {
 }
 
 export function Review({ id, api, onDecided, onBack }: Props) {
+  const { t } = useLocale();
   const query = useQuery({
     queryKey: ['review', id],
     queryFn: ({ signal }) => api.review(id, signal),
@@ -29,11 +22,11 @@ export function Review({ id, api, onDecided, onBack }: Props) {
 
   return (
     <section
-      aria-label="Transação em análise"
+      aria-label={t.review.inReview}
       className="flex min-h-0 flex-col rounded-xl border border-line bg-surface"
     >
       <button onClick={onBack} className="border-b border-line p-3 text-left text-accent lg:hidden">
-        ← Voltar à fila
+        {t.review.back}
       </button>
       {review ? (
         <>
@@ -51,7 +44,7 @@ export function Review({ id, api, onDecided, onBack }: Props) {
         </>
       ) : (
         <p className="p-6 text-center text-ink-soft">
-          {query.isError ? query.error.message : 'Carregando…'}
+          {query.isError ? explain(query.error, t) : t.loading}
         </p>
       )}
     </section>
@@ -59,6 +52,9 @@ export function Review({ id, api, onDecided, onBack }: Props) {
 }
 
 function Details({ review }: { review: ReviewDetail }) {
+  const { t, f } = useLocale();
+  const { money, dateTime } = f;
+  const labels = t.review;
   const { currency } = review;
   const isPix = review.type === 'PIX';
   return (
@@ -67,41 +63,42 @@ function Details({ review }: { review: ReviewDetail }) {
         <div className="min-w-0">
           <p className="text-3xl font-semibold">{money(review.amountCents, currency)}</p>
           <p className="mt-1 text-ink-soft">
-            {TRANSACTION_TYPE[review.type]} em {dateTime(review.createdAt)}
+            {labels.made(labels.types[review.type], dateTime(review.createdAt))}
           </p>
           <p className="truncate font-mono text-xs text-ink-soft">{review.id}</p>
         </div>
         <div className="w-36 shrink-0">
-          <p className="text-ink-soft">Risco</p>
+          <p className="text-ink-soft">{labels.risk}</p>
           <Score score={review.riskScore} wide />
         </div>
       </div>
 
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-        <Field label={isPix ? 'Origem' : 'Cliente'}>
+        <Field label={isPix ? labels.from : labels.customer}>
           {review.account}
           <AccountStatus status={review.accountStatus} />
-          <span className="block text-ink-soft">Desde {date(review.accountSince)}</span>
+          <span className="block text-ink-soft">{labels.since(f.date(review.accountSince))}</span>
         </Field>
-        <Field label={isPix ? 'Destino' : 'Lojista'}>
+        <Field label={isPix ? labels.to : labels.merchant}>
           {review.counterparty}
           <AccountStatus status={review.counterpartyStatus} />
         </Field>
         {!isPix && (
-          <Field label="Cartão">
+          <Field label={labels.card}>
             {review.cardLast4 ? (
               <>
-                <span className="capitalize">{review.cardBrand}</span> final {review.cardLast4}
+                <span className="capitalize">{review.cardBrand}</span>{' '}
+                {labels.cardEnding(review.cardLast4)}
               </>
             ) : (
-              'Não informado'
+              labels.notProvided
             )}
           </Field>
         )}
       </dl>
 
       <div>
-        <h2 className="font-semibold">Por que foi marcada</h2>
+        <h2 className="font-semibold">{labels.why}</h2>
         <ul className="mt-3 space-y-4">
           {review.riskReasons.map((reason) => (
             <Reason key={reason.rule} reason={reason} currency={currency} />
@@ -110,15 +107,15 @@ function Details({ review }: { review: ReviewDetail }) {
       </div>
 
       <div>
-        <h2 className="font-semibold">Compras e Pix da conta até esta transação</h2>
+        <h2 className="font-semibold">{labels.history}</h2>
         <div className="mt-2 overflow-x-auto">
           <table className="w-full">
             <thead className="text-left text-ink-soft">
               <tr>
-                <th className="py-1 font-normal">Data</th>
-                <th className="py-1 font-normal max-sm:hidden">Para</th>
-                <th className="py-1 font-normal">Situação</th>
-                <th className="py-1 text-right font-normal">Valor</th>
+                <th className="py-1 font-normal">{labels.columns.date}</th>
+                <th className="py-1 font-normal max-sm:hidden">{labels.columns.to}</th>
+                <th className="py-1 font-normal">{labels.columns.status}</th>
+                <th className="py-1 text-right font-normal">{labels.columns.amount}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line border-t border-line">
@@ -131,7 +128,7 @@ function Details({ review }: { review: ReviewDetail }) {
                     {purchase.counterparty}
                   </td>
                   <td className="py-1.5 pr-3">
-                    {purchase.id === review.id ? 'Esta' : TRANSACTION_STATUS[purchase.status]}
+                    {purchase.id === review.id ? labels.thisOne : labels.statuses[purchase.status]}
                   </td>
                   <td className="py-1.5 text-right whitespace-nowrap tabular-nums">
                     {money(purchase.amountCents, purchase.currency)}
@@ -156,24 +153,21 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function AccountStatus({ status }: { status: string }) {
+  const { t } = useLocale();
   if (status === 'ACTIVE') return null;
   return (
     <span className="block">
-      <span className="text-critical">▲</span> Conta {ACCOUNT_STATUS[status]?.toLowerCase()}
+      <span className="text-critical">▲</span> {t.review.accountFlag(status)}
     </span>
   );
 }
 
 /** A barra vai de zero ao valor observado: a parte cinza cabe no limite, a colorida é o excesso. */
 function Reason({ reason, currency }: { reason: RiskReason; currency: string }) {
-  const { label, description, isMoney } = RULES[reason.rule];
+  const { t, f } = useLocale();
+  const { label, description } = t.review.rules[reason.rule];
   const format = (value: number) =>
-    isMoney ? money(value, currency) : `${value.toLocaleString('pt-BR')} transações`;
-  const ratio = reason.observed / reason.limit;
-  const excess =
-    ratio < 2
-      ? `${(ratio - 1).toLocaleString('pt-BR', { style: 'percent', maximumSignificantDigits: 2 })} acima`
-      : `${ratio.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}× o permitido`;
+    MONEY_RULES.has(reason.rule) ? f.money(value, currency) : t.review.transactions(value);
 
   return (
     <li>
@@ -189,21 +183,19 @@ function Reason({ reason, currency }: { reason: RiskReason; currency: string }) 
         <div className="min-w-1 flex-1 rounded-r-sm bg-serious" />
       </div>
       <p className="mt-1.5 text-ink-soft">
-        Limite de {format(reason.limit)}; {excess}. {description}
+        {t.review.limit(format(reason.limit), reason.observed / reason.limit, description)}
       </p>
     </li>
   );
 }
 
 function Outcome({ review }: { review: ReviewDetail }) {
+  const { t } = useLocale();
   const { decision } = review;
   return (
     <div role="status" className="border-t border-line p-5">
-      <p className="font-semibold">
-        {TRANSACTION_STATUS[review.status]}
-        {decision && ` por ${decision.analyst} em ${dateTime(decision.decidedAt)}`}
-      </p>
-      {decision && <p className="mt-1 text-ink-soft">Motivo: {decision.reason}</p>}
+      <p className="font-semibold">{t.review.outcome(review.status, decision)}</p>
+      {decision && <p className="mt-1 text-ink-soft">{t.review.reason(decision.reason)}</p>}
     </div>
   );
 }

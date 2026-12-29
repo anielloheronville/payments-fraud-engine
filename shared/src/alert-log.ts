@@ -1,5 +1,6 @@
+import { ALERT_PHRASES } from './alert-phrases.js';
+import type { Language } from './language.js';
 import type { Alert } from './live-status.js';
-import { duration } from './text.js';
 
 /**
  * Leituras seguidas com o problema para avisar, e sem ele para dar como resolvido. Um indicador
@@ -48,6 +49,7 @@ export function track(
   alerts: Alert[],
   reading: string,
   now: number,
+  language: Language = 'pt',
 ): { log: AlertLog; fresh: AlertEvent[] } {
   if (reading === log.reading) return { log, fresh: [] };
 
@@ -86,7 +88,7 @@ export function track(
       key,
       title: before.title,
       level: before.level,
-      text: `Durou ${duration((before.lastSeen - before.since) / 1_000)}.`,
+      text: ALERT_PHRASES[language].lasted((before.lastSeen - before.since) / 1_000),
     });
   }
 

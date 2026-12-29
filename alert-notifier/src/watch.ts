@@ -2,12 +2,14 @@ import {
   type Alert,
   type AlertEvent,
   type AlertLog,
+  ALERT_PHRASES,
   assess,
-  duration,
   EMPTY_LOG,
+  type Language,
   type LiveSnapshot,
   track,
 } from '@payments/shared/alerts';
+import { NOTIFIER_PHRASES, type NotifierPhrases } from './phrases.js';
 
 /** O que o vigia leu: os números da tela "Ao vivo" ou o motivo de não ter conseguido. */
 export type Reading = { snapshot: LiveSnapshot } | { failure: string };
@@ -61,31 +63,34 @@ export const START: WatchState = { log: EMPTY_LOG, known: [], pending: [], told:
  * Sem leitura, o vigia está cego: isso já é um problema, e dos mais graves. Os que ele conhecia
  * continuam valendo, porque ninguém viu que acabaram.
  */
-const unreachable = (reason: string): Alert => ({
+const unreachable = (reason: string, language: Language): Alert => ({
   key: 'api',
-  title: 'API sem resposta',
+  title: ALERT_PHRASES[language].titles.api,
   level: 'critical',
-  text: `O vigia não consegue ler a situação do banco (${reason}). Enquanto isso, ele não vê outros problemas.`,
+  text: NOTIFIER_PHRASES[language].unreachable(reason),
 });
 
 /**
  * Um passo do vigia: recebe uma leitura, acompanha os problemas com as mesmas regras da tela
- * "Ao vivo" e decide se há o que avisar agora.
+ * "Ao vivo" e decide se há o que avisar agora. Os avisos saem no idioma pedido.
  */
 export function watch(
   state: WatchState,
   reading: Reading,
   now: number,
   policy: WatchPolicy,
+  language: Language = 'pt',
 ): { state: WatchState; fresh: AlertEvent[]; notice: Notice | null } {
+  const phrases = NOTIFIER_PHRASES[language];
   const failed = 'failure' in reading;
-  const known = failed ? state.known : assess(reading.snapshot).alerts;
-  const alerts = failed ? [unreachable(reading.failure), ...known] : known;
+  const known = failed ? state.known : assess(reading.snapshot, language).alerts;
+  const alerts = failed ? [unreachable(reading.failure, language), ...known] : known;
   const { log, fresh } = track(
     state.log,
     alerts,
     failed ? `falha-${now}` : reading.snapshot.at,
     now,
+    language,
   );
 
   let pending = fresh.reduce(merge, state.pending);
@@ -101,7 +106,7 @@ export function watch(
         key: alert.key,
         title: alert.title,
         level: alert.level,
-        text: `Aberto há ${duration((now - tracked.since) / 1_000)}. ${alert.text}`,
+        text: phrases.openFor((now - tracked.since) / 1_000, alert.text),
       },
     ];
   }
@@ -117,7 +122,7 @@ export function watch(
     if (kind === 'resolved') delete told[key];
     else told[key] = now;
   }
-  const notice = compose(pending, log, now);
+  const notice = compose(pending, log, now, phrases);
   return {
     state: { log, known, pending: [], told, last: { at: now, urgency: notice.urgency } },
     fresh,
@@ -136,19 +141,18 @@ function merge(pending: NoticeItem[], { kind, key, title, level, text }: AlertEv
   ];
 }
 
-const LABELS: Record<NoticeItem['kind'], (title: string) => string> = {
-  opened: (title) => title,
-  worsened: (title) => `Piorou: ${title}`,
-  reminder: (title) => `Continua: ${title}`,
-  resolved: (title) => `Resolvido: ${title}`,
-};
-const label = ({ kind, title }: NoticeItem) => LABELS[kind](title);
 /** O mais grave vem primeiro e dá o título do aviso. */
 const rank = ({ kind, level }: NoticeItem) =>
   kind === 'resolved' ? 2 : level === 'critical' ? 0 : 1;
 const URGENCIES = ['critical', 'serious', 'resolved'] as const;
 
-function compose(pending: NoticeItem[], log: AlertLog, now: number): Notice {
+function compose(
+  pending: NoticeItem[],
+  log: AlertLog,
+  now: number,
+  phrases: NotifierPhrases,
+): Notice {
+  const label = ({ kind, title }: NoticeItem) => (kind === 'opened' ? title : phrases[kind](title));
   const items = pending.toSorted((a, b) => rank(a) - rank(b));
   const first = items[0]!;
   const open = Object.values(log.tracked)
@@ -159,9 +163,7 @@ function compose(pending: NoticeItem[], log: AlertLog, now: number): Notice {
     items.length === 1 ? [first.text] : items.map((item) => `${label(item)}. ${item.text}`);
   // Quem lê que algo acabou quer saber se acabou tudo.
   if (items.some(({ kind }) => kind === 'resolved')) {
-    lines.push(
-      open.length === 0 ? 'Nenhum alerta aberto.' : `Continua aberto: ${open.join(', ')}.`,
-    );
+    lines.push(open.length === 0 ? phrases.noneOpen : phrases.stillOpen(open));
   }
   return {
     at: now,

@@ -1,22 +1,9 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { type Api, ApiError, type Decision, type ReviewDetail, type TransactionType } from './api';
+import { type Api, ApiError, type Decision, explain, type ReviewDetail } from './api';
+import { useLocale } from './language';
 
 const MIN_REASON = 5;
-const COMMON_REASONS: Record<TransactionType, string[]> = {
-  PURCHASE: [
-    'Cliente confirmou a compra',
-    'Compatível com o histórico da conta',
-    'Cliente não reconhece a compra',
-    'Padrão de teste de cartão',
-  ],
-  PIX: [
-    'Cliente confirmou o Pix',
-    'Compatível com o histórico da conta',
-    'Cliente não reconhece o Pix',
-    'Suspeita de golpe',
-  ],
-};
 
 interface Props {
   review: ReviewDetail;
@@ -26,6 +13,7 @@ interface Props {
 }
 
 export function DecisionForm({ review, api, onDecided, onConflict }: Props) {
+  const { t } = useLocale();
   const [reason, setReason] = useState('');
   const decision = useMutation({
     mutationFn: (choice: Decision) => api.decide(review.id, choice, reason.trim()),
@@ -40,8 +28,8 @@ export function DecisionForm({ review, api, onDecided, onConflict }: Props) {
   return (
     <div className="space-y-3 border-t border-line p-5">
       <label className="block">
-        <span className="font-semibold">Motivo da decisão</span>
-        <span className="text-ink-soft"> (obrigatório, fica na auditoria)</span>
+        <span className="font-semibold">{t.review.reasonLabel}</span>
+        <span className="text-ink-soft">{t.review.reasonNote}</span>
         <textarea
           rows={2}
           maxLength={500}
@@ -51,7 +39,7 @@ export function DecisionForm({ review, api, onDecided, onConflict }: Props) {
         />
       </label>
       <div className="flex flex-wrap gap-2">
-        {COMMON_REASONS[review.type].map((text) => (
+        {t.review.commonReasons[review.type].map((text) => (
           <button
             key={text}
             onClick={() => setReason(text)}
@@ -63,7 +51,7 @@ export function DecisionForm({ review, api, onDecided, onConflict }: Props) {
       </div>
       {decision.isError && (
         <p role="alert" className="font-medium">
-          <span className="text-critical">▲</span> {decision.error.message}
+          <span className="text-critical">▲</span> {explain(decision.error, t)}
         </p>
       )}
       <div className="grid grid-cols-2 gap-3">
@@ -72,14 +60,14 @@ export function DecisionForm({ review, api, onDecided, onConflict }: Props) {
           onClick={() => decision.mutate('REJECT')}
           className="rounded-lg bg-reject px-4 py-2.5 font-semibold text-white disabled:opacity-40"
         >
-          Rejeitar pagamento
+          {t.review.reject}
         </button>
         <button
           disabled={blocked}
           onClick={() => decision.mutate('APPROVE')}
           className="rounded-lg bg-approve px-4 py-2.5 font-semibold text-white disabled:opacity-40"
         >
-          Aprovar pagamento
+          {t.review.approve}
         </button>
       </div>
     </div>
