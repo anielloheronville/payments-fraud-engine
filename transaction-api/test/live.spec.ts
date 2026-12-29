@@ -9,6 +9,7 @@ import { ADMIN_DATABASE_URL, TEMPLATE_DATABASE, TEST_ENV } from '../../test/stac
 import { admin, createAccount } from '../../test/support.js';
 
 const ANA = 'token-da-ana-para-os-testes';
+const WATCHER = 'token-do-vigia-para-os-testes';
 const DATABASE = 'live_spec';
 const inDatabase = (url: string) => url.replace(/\/[^/]+$/, `/${DATABASE}`);
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -91,8 +92,12 @@ const settled = (amount: number, currency = 'BRL') => ({
   currency,
 });
 
-it('exige um token de analista', async () => {
+it('exige um token de analista ou de quem monitora o banco', async () => {
   await request(app.getHttpServer()).get('/v1/live').expect(401);
+  await request(app.getHttpServer())
+    .get('/v1/live')
+    .set('Authorization', 'Bearer token-que-ninguem-cadastrou')
+    .expect(401);
 });
 
 it('mostra o que foi recebido, liquidado no prazo, enviado à revisão e recusado', async () => {
@@ -225,4 +230,12 @@ it('sem o banco de dados, responde 503', async () => {
   });
   const { body } = await get(withoutDatabase).expect(503);
   expect(body.message).toBe('Banco de dados indisponível');
+});
+
+it('o token de quem monitora lê a tela, mas não entra na revisão', async () => {
+  const as = (path: string) =>
+    request(app.getHttpServer()).get(path).set('Authorization', `Bearer ${WATCHER}`);
+  await as('/v1/live').expect(200);
+  await as('/v1/me').expect(401);
+  await as('/v1/reviews').expect(401);
 });

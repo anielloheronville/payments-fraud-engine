@@ -12,7 +12,10 @@
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@payments/shared/alerts": ["../shared/src/alerts.ts"]
+    }
   },
   "include": ["src", "test", "vite.config.ts"]
 }

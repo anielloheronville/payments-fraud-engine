@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import type { LiveSnapshot } from '../src/api';
-import { percent } from '../src/format';
-import { assess, settledWithin } from '../src/live-status';
+import type { LiveSnapshot } from '../src/live.js';
+import { assess, settledWithin } from '../src/live-status.js';
+import { percent } from '../src/text.js';
 
 const BOUNDS = [500, 1_000, 3_000, 10_000];
 type Queues = LiveSnapshot['queues'];

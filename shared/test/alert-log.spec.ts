@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { type AlertLog, EMPTY_LOG, track } from '../src/alert-log';
-import type { Alert } from '../src/live-status';
+import { type AlertLog, EMPTY_LOG, track } from '../src/alert-log.js';
+import type { Alert } from '../src/live-status.js';
 
 const kafka: Alert = {
   key: 'kafka',

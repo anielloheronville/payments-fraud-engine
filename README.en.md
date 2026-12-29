@@ -39,6 +39,8 @@ flowchart LR
 5. On the **live screen** of the same panel, whoever runs the bank sees whether transactions are
    settling on time, at which step they are waiting and what needs a person. It fits on a phone and
    alerts with sound and vibration when something stops.
+6. The **alert notifier** watches the same status from outside the API and notifies the phone of
+   whoever is on call, even with the screen locked.
 
 ![Live screen during a simulated day of banking at a reduced rate: 100% of transactions on time, the transactions-per-second chart and the queue at each step](docs/ao-vivo.png)
 
@@ -55,6 +57,7 @@ flowchart LR
 | A single database becomes the bottleneck | Accounts are split into 256 fixed groups, spread across shards, each with its own PostgreSQL | [`shards.ts`](shared/src/shards.ts) |
 | A transfer spans two databases | Saga: each side balances against a money-in-transit account. If one side stops, the money waits and moves on later | [`transfers.service.ts`](ledger-service/src/transfers.service.ts) |
 | Watching the bank live without slowing it down | The live screen reads the audit trail by `id` range, with no new index, and keeps the intervals that are already closed in memory | [`live.service.ts`](transaction-api/src/live/live.service.ts) |
+| Alerting whoever is on call with the phone locked, or with the API down | A watcher outside the API reads the live screen with a read-only token, applies the same alert rules as the panel, from a single piece of code, and sends the notice through a notification service | [`watch.ts`](alert-notifier/src/watch.ts) |
 | Measuring the Kafka queue crashed the process | On Windows, the Confluent client's `fetchOffsets` ends Node with a segmentation fault while the group coordinator is not answering. The queue is read by a consumer that never subscribes to the topic | [`kafka.ts`](shared/src/kafka.ts) |
 
 ## Measured results
@@ -92,6 +95,7 @@ npm install
 cp transaction-api/.env.example transaction-api/.env
 cp fraud-engine/.env.example fraud-engine/.env
 cp ledger-service/.env.example ledger-service/.env
+cp alert-notifier/.env.example alert-notifier/.env
 
 docker compose up -d --wait postgres kafka kafka-ui
 docker compose run --rm kafka-init
@@ -110,7 +114,7 @@ live screen is at http://localhost:5173/#/ao-vivo.
 npm run simulate                     # 1 million transactions
 npm run simulate:day                 # a full day of banking in 4 minutes
 npm run simulate:day -- --shards 2   # the same day, with the bank split in 2
-npm test                             # 162 tests, against real PostgreSQL and Kafka containers
+npm test                             # 189 tests, against real PostgreSQL and Kafka containers
 ```
 
 Some tests take down the database or Kafka on purpose to check recovery.
@@ -135,14 +139,53 @@ the screen call for attention, with sound and vibration, when a problem appears,
 resolved. A metric that hovers around its limit does not turn into a stream of alerts: a problem has
 to show up in two readings in a row to alert, and be gone for five to count as resolved.
 
-Alerts only sound while the screen is open. With the phone locked, the browser pauses the page;
-alerting in that case would need a notification service, which the project does not have.
+The screen's alerts only sound while it is open. With the phone locked, the browser pauses the page,
+and the alert notifier described below takes over.
 
 <img src="docs/ao-vivo-celular.png" alt="The live screen on a phone: status, share on time and alerts" width="300"> <img src="docs/ao-vivo-alerta.png" alt="The same screen with Kafka paused on purpose: failing for 30 s, three alerts and the log with the time of each one" width="300">
 
 In the second picture, Kafka was paused on purpose for half a minute while deposits kept coming. The
 alert showed up in under 10 seconds, no deposit was rejected and all of them settled once Kafka was
 back.
+
+### Alerts with the phone locked
+
+The **alert notifier** (`alert-notifier`) is a separate service:
+
+- It reads the bank's status every 2 s, from the same route as the live screen. Its token,
+  registered in `LIVE_READERS`, is good for that reading only: it cannot see or decide a review.
+- It applies the same alert rules as the panel. The code is shared, in
+  [`live-status.ts`](shared/src/live-status.ts) and [`alert-log.ts`](shared/src/alert-log.ts).
+- It runs outside the API on purpose: if the API goes down, it is the one that says so.
+- It sends each notice through a channel: the [ntfy](https://ntfy.sh) app on the phone, which
+  notifies with the screen locked, or a webhook, for an on-call service.
+
+The first notice about a problem goes out at once. Whatever changes in the next 15 s arrives
+together, in a single notice; a critical problem only waits if the previous notice was already
+urgent. A critical problem that stays open is repeated every 5 minutes. On ntfy, critical notices
+use the highest priority and resolved ones arrive silently. The notice text is in Portuguese, like
+the panel.
+
+To turn it on:
+
+1. Install the ntfy app and subscribe to a topic with a long, random name. The name works as a
+   password: whoever knows it can read the notices.
+2. In `alert-notifier/.env`, set `ALERT_CHANNEL=ntfy` and `NTFY_TOPIC` to that name.
+3. Send a test notice and start the notifier:
+
+```bash
+npm run alerts:test     # a test notice to the phone
+npm run start:alerts    # the notifier, in another terminal, with `npm run dev` running
+```
+
+With no channel configured, the notifier only writes the alerts to its own log. With the bank split
+into shards, point `LIVE_URL` at the gateway.
+
+In the rehearsal, Kafka was paused for 35 s while deposits kept coming, and a local server stood in
+for ntfy. The first urgent notice went out 4 s after the pause. In two minutes there were six
+notices, three of them urgent, and the last one said no alert was open. All 620 deposits were
+accepted and settled. In another test, this time through ntfy.sh, the urgent notice reached the
+service 6 s after Kafka was paused.
 
 ## Known limits
 
@@ -154,7 +197,11 @@ back.
 - The local Kafka has a single broker and no replication.
 - There is no tool to move account groups between shards.
 - The live screen on a phone uses plain HTTP: it is meant for a home network, not for the internet.
-- Alerts only sound while the screen is open. There is no notification when the phone is locked.
+- Notices to a locked phone go through an external notification service. On ntfy.sh, whoever knows
+  the topic name can read them; at a bank, the channel would be an on-call service with its own
+  account, through the webhook.
+- The alert notifier is a single instance and keeps what it knows in memory. If it stops, nobody is
+  notified; when it comes back, it notifies again about the problems it finds open.
 - The project has never run in production.
 
 ## About the development

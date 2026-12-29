@@ -1,5 +1,5 @@
-import { duration } from './format';
-import type { Alert } from './live-status';
+import type { Alert } from './live-status.js';
+import { duration } from './text.js';
 
 /**
  * Leituras seguidas com o problema para avisar, e sem ele para dar como resolvido. Um indicador
@@ -19,7 +19,7 @@ export interface AlertEvent {
   text: string;
 }
 
-interface Tracked {
+export interface Tracked {
   title: string;
   level: Alert['level'];
   since: number;

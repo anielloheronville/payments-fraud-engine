@@ -1,0 +1,21 @@
+{
+  "name": "alert-notifier",
+  "version": "0.1.0",
+  "description": "Vigia a tela Ao vivo e avisa o celular de quem opera o banco, mesmo bloqueado",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "nest build",
+    "start:dev": "nest start --watch",
+    "start:prod": "node dist/main.js",
+    "send-test": "nest build && node dist/main.js --test"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/config": "^12.1.2",
+    "@nestjs/core": "^12.7.6",
+    "@payments/shared": "^0.1.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  }
+}

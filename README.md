@@ -35,6 +35,8 @@ flowchart LR
 5. Na tela **Ao vivo** do mesmo painel, quem opera o banco vê se as operações estão sendo liquidadas
    no prazo, em qual etapa elas esperam e o que depende de uma pessoa. Ela cabe no celular e avisa
    com som e vibração quando algo para.
+6. O **vigia de alertas** acompanha a mesma situação fora da API e manda o aviso para o celular de
+   quem está de plantão, mesmo com a tela bloqueada.
 
 ![Tela ao vivo durante um dia de banco simulado em ritmo reduzido: 100% das operações no prazo, o gráfico de operações por segundo e a fila de cada etapa](docs/ao-vivo.png)
 
@@ -51,6 +53,7 @@ flowchart LR
 | Um único banco de dados vira o limite | Contas separadas em 256 grupos fixos, distribuídos entre divisões (shards), cada uma com seu PostgreSQL | [`shards.ts`](shared/src/shards.ts) |
 | Transferência entre dois bancos de dados | Saga: cada lado fecha contra uma conta de dinheiro em trânsito. Se um para, o dinheiro espera e segue depois | [`transfers.service.ts`](ledger-service/src/transfers.service.ts) |
 | Acompanhar o banco ao vivo sem pesar nele | A tela lê a trilha de auditoria por faixa de `id`, sem índice novo, e guarda em memória os intervalos já fechados | [`live.service.ts`](transaction-api/src/live/live.service.ts) |
+| Avisar quem está de plantão com o celular bloqueado, ou com a API fora do ar | Um vigia fora da API lê a tela ao vivo com um token só de leitura, aplica as mesmas regras de alerta do painel, de um código só, e manda o aviso por um serviço de notificações | [`watch.ts`](alert-notifier/src/watch.ts) |
 | Medir a fila do Kafka derrubava o processo | No Windows, `fetchOffsets` do cliente da Confluent encerra o Node com falha de segmentação enquanto o coordenador do grupo não responde. A fila é lida por um consumidor que nunca assina o tópico | [`kafka.ts`](shared/src/kafka.ts) |
 
 ## Resultados medidos
@@ -88,6 +91,7 @@ npm install
 cp transaction-api/.env.example transaction-api/.env
 cp fraud-engine/.env.example fraud-engine/.env
 cp ledger-service/.env.example ledger-service/.env
+cp alert-notifier/.env.example alert-notifier/.env
 
 docker compose up -d --wait postgres kafka kafka-ui
 docker compose run --rm kafka-init
@@ -151,14 +155,52 @@ A meta da tela é interna, 95% das operações liquidadas em até 3 s. O prazo p
 resolvido. Um indicador que oscila em torno do limite não vira uma sequência de avisos: o problema
 precisa aparecer em duas leituras seguidas para avisar e sumir de cinco para ser dado como resolvido.
 
-Os avisos tocam com a tela aberta. Com o celular bloqueado, o navegador pausa a página; para avisar
-nesse caso seria preciso um serviço de notificações, que o projeto não tem.
+Os avisos da tela tocam com ela aberta. Com o celular bloqueado, o navegador pausa a página, e quem
+avisa é o vigia de alertas, descrito mais abaixo.
 
 <img src="docs/ao-vivo-celular.png" alt="A tela ao vivo no celular: situação, percentual no prazo e alertas" width="300"> <img src="docs/ao-vivo-alerta.png" alt="A mesma tela com o Kafka pausado de propósito: com falha há 30 s, três alertas e o registro com a hora de cada um" width="300">
 
 Na segunda foto, o Kafka foi pausado de propósito por meio minuto, com depósitos chegando. O alerta
 apareceu em menos de 10 segundos, nenhum depósito foi recusado e todos foram liquidados depois que
 o Kafka voltou.
+
+### Alertas com o celular bloqueado
+
+O **vigia de alertas** (`alert-notifier`) é um serviço à parte:
+
+- Lê a situação do banco a cada 2 s, pela mesma rota da tela "Ao vivo". O token dele, cadastrado
+  em `LIVE_READERS`, só serve para essa leitura: com ele não dá para ver nem decidir uma revisão.
+- Aplica as mesmas regras de alerta do painel. O código é um só, em
+  [`live-status.ts`](shared/src/live-status.ts) e [`alert-log.ts`](shared/src/alert-log.ts).
+- Roda fora da API de propósito: se a API cair, é ele quem avisa.
+- Manda o aviso por um canal: o aplicativo [ntfy](https://ntfy.sh) no celular, que avisa com a tela
+  bloqueada, ou um webhook, para um serviço de plantão.
+
+O primeiro aviso de um problema sai na hora. O que mudar nos 15 s seguintes chega junto, em um aviso
+só; um problema crítico só espera se o aviso anterior já era urgente. Um problema crítico que
+continua aberto é lembrado a cada 5 minutos. No ntfy, o crítico vai com a prioridade mais alta, e o
+resolvido chega sem som.
+
+Para ligar no celular:
+
+1. Instale o aplicativo ntfy e assine um tópico com um nome longo e aleatório. O nome faz o papel
+   de senha: quem o souber lê os avisos.
+2. No `alert-notifier/.env`, defina `ALERT_CHANNEL=ntfy` e `NTFY_TOPIC` com esse nome.
+3. Mande um aviso de teste e ligue o vigia:
+
+```bash
+npm run alerts:test     # um aviso de teste para o celular
+npm run start:alerts    # o vigia, em outro terminal, com o `npm run dev` no ar
+```
+
+Sem canal configurado, o vigia só registra os alertas no próprio log. Com o banco dividido, aponte
+`LIVE_URL` para o gateway.
+
+No ensaio, o Kafka foi pausado por 35 s com depósitos chegando, e um servidor local fez o papel do
+ntfy. O primeiro aviso urgente saiu 4 s depois da pausa. Em dois minutos foram seis avisos, três
+deles urgentes, e o último dizia "Nenhum alerta aberto". Os 620 depósitos foram aceitos e
+liquidados. Em outro teste, já com o ntfy.sh, o aviso urgente chegou ao serviço 6 s depois da pausa
+do Kafka.
 
 ## Testes
 
@@ -168,7 +210,7 @@ npm run typecheck
 npm run lint
 ```
 
-São 162 testes. Os de integração usam PostgreSQL e Kafka de verdade, em containers próprios, e parte
+São 189 testes. Os de integração usam PostgreSQL e Kafka de verdade, em containers próprios, e parte
 deles derruba o banco ou o Kafka de propósito para conferir a recuperação.
 
 ## Limites conhecidos
@@ -181,7 +223,11 @@ deles derruba o banco ou o Kafka de propósito para conferir a recuperação.
 - O Kafka local tem um só broker, sem replicação.
 - Não há ferramenta para mover grupos de contas entre divisões.
 - A tela ao vivo no celular usa HTTP sem criptografia: serve para a rede de casa, não para a internet.
-- Os alertas só tocam com a tela aberta. Não há notificação com o celular bloqueado.
+- O aviso com o celular bloqueado passa por um serviço externo de notificações. No ntfy.sh, quem
+  souber o nome do tópico lê os avisos; em um banco, o canal seria um serviço de plantão com conta
+  própria, pelo webhook.
+- O vigia de alertas é uma instância só e guarda o que sabe na memória. Se ele parar, ninguém avisa;
+  ao voltar, ele avisa de novo dos problemas que encontrar abertos.
 - O projeto nunca rodou em produção.
 
 ## Sobre o desenvolvimento

@@ -14,6 +14,7 @@ export const TEST_ENV = {
   KAFKA_BROKERS: `127.0.0.1:${KAFKA_PORT}`,
   IP_HASH_SECRET: 'segredo-usado-somente-nos-testes-automatizados',
   RISK_ANALYSTS: 'ana:token-da-ana-para-os-testes,bruno:token-do-bruno-para-os-testes',
+  LIVE_READERS: 'vigia:token-do-vigia-para-os-testes',
   OUTBOX_RELAY_ENABLED: 'false', // cada teste liga o relay quando precisa
   OUTBOX_POLL_INTERVAL_MS: '50',
 };

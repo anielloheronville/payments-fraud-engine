@@ -7,6 +7,8 @@ export interface Env extends ShardEnv {
   KAFKA_BROKERS: string;
   IP_HASH_SECRET: string;
   RISK_ANALYSTS: Credential[];
+  /** Quem só lê a tela "Ao vivo": serviços de monitoramento, sem acesso à revisão. */
+  LIVE_READERS: Credential[];
   OUTBOX_RELAY_ENABLED: boolean;
   OUTBOX_POLL_INTERVAL_MS: number;
   /** Meta de prazo da tela "Ao vivo": em quanto tempo uma operação deve ser liquidada. */
@@ -27,6 +29,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     KAFKA_BROKERS: reader.text('KAFKA_BROKERS'),
     IP_HASH_SECRET: reader.text('IP_HASH_SECRET', { minLength: 32 }),
     RISK_ANALYSTS: reader.credentials('RISK_ANALYSTS'),
+    LIVE_READERS: reader.credentials('LIVE_READERS'),
     OUTBOX_RELAY_ENABLED: reader.flag('OUTBOX_RELAY_ENABLED', true),
     OUTBOX_POLL_INTERVAL_MS: reader.integer('OUTBOX_POLL_INTERVAL_MS', {
       fallback: 500,

@@ -5,7 +5,10 @@ import { TEST_ENV } from './test/stack.js';
 export default defineConfig({
   resolve: {
     // Testa o código-fonte do pacote compartilhado, sem depender de um build atualizado.
+    // O caminho mais específico vem antes: vale o primeiro que casar.
     alias: {
+      '@payments/shared/alerts': fileURLToPath(new URL('./shared/src/alerts.ts', import.meta.url)),
+      '@payments/shared/env': fileURLToPath(new URL('./shared/src/env.ts', import.meta.url)),
       '@payments/shared': fileURLToPath(new URL('./shared/src/index.ts', import.meta.url)),
     },
   },
