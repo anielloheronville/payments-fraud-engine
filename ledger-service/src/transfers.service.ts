@@ -61,10 +61,10 @@ export class TransfersService {
     await audit(
       client,
       'SETTLED',
-      changed.map(({ transactionId, traceId }) => ({
+      changed.map(({ transactionId, traceId, amountCents, currency }) => ({
         transactionId,
         oldState: { status: 'IN_TRANSIT' },
-        newState: { status: 'SETTLED', trace_id: traceId },
+        newState: { status: 'SETTLED', amount_cents: amountCents, currency, trace_id: traceId },
       })),
     );
     return changed.length;
@@ -97,27 +97,35 @@ export class TransfersService {
     };
   }
 
-  /** Encerra as que ainda estão em trânsito; uma resposta repetida não encontra mais nenhuma. */
+  /**
+   * Encerra as que ainda estão em trânsito; uma resposta repetida não encontra mais nenhuma. O
+   * valor devolvido é o gravado aqui, e não o do evento.
+   */
   private async finish(
     client: PoolClient,
     transfers: Transfer[],
     status: 'SETTLED' | 'RETURNED',
-  ): Promise<Transfer[]> {
+  ): Promise<(Transfer & { amountCents: number; currency: string })[]> {
     if (transfers.length === 0) return [];
-    const { rows } = await client.query<{ id: string }>(
+    const { rows } = await client.query<{ id: string; amount_cents: string; currency: string }>(
       `UPDATE transactions t
           SET status = $3, updated_at = NOW()
          FROM unnest($1::uuid[], $2::timestamptz[]) AS s (id, created_at)
         WHERE t.id = s.id AND t.created_at = s.created_at AND t.status = 'IN_TRANSIT'
-        RETURNING t.id`,
+        RETURNING t.id, t.amount_cents, t.currency`,
       [
         transfers.map(({ transactionId }) => transactionId),
         transfers.map(({ createdAt }) => createdAt),
         status,
       ],
     );
-    const pending = new Set(rows.map((row) => row.id));
-    return transfers.filter(({ transactionId }) => pending.delete(transactionId));
+    const pending = new Map(rows.map((row) => [row.id, row]));
+    return transfers.flatMap((transfer) => {
+      const row = pending.get(transfer.transactionId);
+      if (!row) return [];
+      pending.delete(transfer.transactionId);
+      return { ...transfer, amountCents: Number(row.amount_cents), currency: row.currency };
+    });
   }
 
   /** No destino: credita quem recebe, ou avisa a origem de que a conta não pode receber. */

@@ -13,6 +13,8 @@
   --good: #0aac23;
   --serious: #f18a59;
   --critical: #dc3c3d;
+  /* Cor da série nos gráficos. As de status ficam só para dizer se algo vai bem ou mal. */
+  --series: #257de0;
   /* Fundo dos botões: tons mais escuros que os de status, para o texto branco ficar legível. */
   --approve: #0b7a1c;
   --reject: #c02c2d;
@@ -29,6 +31,7 @@
     --neutral: #5c5c5c;
     --accent: #6aabf1;
     --accent-wash: #16273b;
+    --series: #338ced;
   }
 }
 
@@ -45,6 +48,7 @@
   --color-good: var(--good);
   --color-serious: var(--serious);
   --color-critical: var(--critical);
+  --color-series: var(--series);
   --color-approve: var(--approve);
   --color-reject: var(--reject);
 }

@@ -3,6 +3,7 @@ export * from './env.js';
 export * from './event-consumer.js';
 export * from './events.js';
 export * from './kafka.js';
+export * from './live.js';
 export * from './outbox.js';
 export * from './risk.js';
 export * from './shards.js';

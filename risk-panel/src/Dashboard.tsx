@@ -18,8 +18,11 @@ import {
 } from './api';
 import type { Session } from './App';
 import { money } from './format';
+import { Header } from './Header';
+import { Live } from './Live';
 import { Queue } from './Queue';
 import { Review } from './Review';
+import { useRoute } from './route';
 import { Summary } from './Summary';
 
 const REFRESH_MS = 3_000;
@@ -57,8 +60,17 @@ export function Dashboard({ session, onSignOut }: Props) {
   );
 }
 
-function Workspace(props: { api: Api; analyst: string; onSignOut: () => void }) {
-  const { api, analyst, onSignOut } = props;
+interface WorkspaceProps {
+  api: Api;
+  analyst: string;
+  onSignOut: () => void;
+}
+
+function Workspace(props: WorkspaceProps) {
+  return useRoute() === 'live' ? <Live {...props} /> : <ReviewDesk {...props} />;
+}
+
+function ReviewDesk({ api, analyst, onSignOut }: WorkspaceProps) {
   const client = useQueryClient();
   const [sort, setSort] = useState<QueueSort>('risk');
   const [rule, setRule] = useState<RiskRule | null>(null);
@@ -101,19 +113,14 @@ function Workspace(props: { api: Api; analyst: string; onSignOut: () => void }) 
 
   return (
     <div className="flex min-h-dvh flex-col gap-4 p-4 lg:h-dvh">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <h1 className="text-lg font-semibold">Revisão de risco</h1>
-        <LiveStatus failed={queue.isError} updatedAt={queue.dataUpdatedAt} />
-        <p role="status" className="font-medium">
-          {notice && `✓ ${notice}`}
-        </p>
-        <div className="ml-auto flex items-center gap-3">
-          <span className="text-ink-soft">{analyst}</span>
-          <button onClick={onSignOut} className="rounded-lg border border-line px-3 py-1.5">
-            Sair
-          </button>
-        </div>
-      </header>
+      <Header
+        route="review"
+        analyst={analyst}
+        problem={queue.isError ? 'Sem conexão com a API' : undefined}
+        updatedAt={queue.dataUpdatedAt}
+        notice={notice}
+        onSignOut={onSignOut}
+      />
 
       <Summary summary={queue.data?.summary} />
 
@@ -146,22 +153,5 @@ function Workspace(props: { api: Api; analyst: string; onSignOut: () => void }) 
         )}
       </main>
     </div>
-  );
-}
-
-function LiveStatus({ failed, updatedAt }: { failed: boolean; updatedAt: number }) {
-  const time = updatedAt > 0 ? new Date(updatedAt).toLocaleTimeString('pt-BR') : null;
-  if (failed) {
-    return (
-      <p role="alert" className="font-medium">
-        <span className="text-critical">▲</span> Sem conexão com a API
-        {time && `; dados das ${time}`}
-      </p>
-    );
-  }
-  return (
-    <p className="text-ink-soft">
-      <span className="text-good">●</span> {time ? `Atualizado às ${time}` : 'Carregando…'}
-    </p>
   );
 }

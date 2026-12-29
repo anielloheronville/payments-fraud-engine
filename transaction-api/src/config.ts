@@ -9,6 +9,8 @@ export interface Env extends ShardEnv {
   RISK_ANALYSTS: Credential[];
   OUTBOX_RELAY_ENABLED: boolean;
   OUTBOX_POLL_INTERVAL_MS: number;
+  /** Meta de prazo da tela "Ao vivo": em quanto tempo uma operação deve ser liquidada. */
+  SETTLE_TARGET_MS: number;
   /** Endereço da API de cada divisão, na ordem. Só existe com o banco dividido. */
   SHARD_API_URLS: string[];
 }
@@ -30,6 +32,11 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       fallback: 500,
       min: 10,
       max: 60_000,
+    }),
+    SETTLE_TARGET_MS: reader.integer('SETTLE_TARGET_MS', {
+      fallback: 3_000,
+      min: 100,
+      max: 600_000,
     }),
   };
   reader.assertValid();

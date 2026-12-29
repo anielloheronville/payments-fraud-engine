@@ -9,6 +9,8 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     // O navegador fala só com o painel, que repassa as chamadas: a API não precisa liberar CORS.
-    proxy: { '/v1': process.env.API_URL ?? 'http://127.0.0.1:3000' },
+    // Passam só as rotas que o painel usa, todas com token de analista. Criar um pagamento por
+    // aqui não é possível, nem com o painel aberto na rede Wi-Fi.
+    proxy: { '^/v1/(me|live|reviews)\\b': process.env.API_URL ?? 'http://127.0.0.1:3000' },
   },
 });

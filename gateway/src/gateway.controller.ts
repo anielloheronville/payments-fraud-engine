@@ -8,8 +8,9 @@ import {
   Res,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { isUuid } from '@payments/shared';
+import { isUuid, type LiveSnapshot } from '@payments/shared';
 import type { Request, Response } from 'express';
+import { mergeLive } from './live.js';
 import { mergeQueues, type ReviewQueue } from './review-queue.js';
 import { ShardClient } from './shard-client.js';
 
@@ -69,19 +70,15 @@ export class GatewayController {
   }
 
   @Get('v1/reviews')
-  async queue(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const { responses, unavailable } = await this.shards.forwardToAll(req);
-    const refused = responses.find(({ status }) => status !== 200);
-    if (refused) {
-      res.status(refused.status); // token ou filtro inválido: o mesmo erro em todas
-      return refused.body;
-    }
-    if (responses.length === 0) throw allUnavailable();
-    return mergeQueues(
-      responses.map(({ body }) => body as ReviewQueue),
-      req.query.sort,
-      unavailable,
+  queue(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.askAll<ReviewQueue>(req, res, (queues, unavailable) =>
+      mergeQueues(queues, req.query.sort, unavailable),
     );
+  }
+
+  @Get('v1/live')
+  live(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.askAll<LiveSnapshot>(req, res, mergeLive);
   }
 
   /** Os analistas são os mesmos em todas as divisões: basta uma responder. */
@@ -106,6 +103,25 @@ export class GatewayController {
         ...unavailable.map((shard) => ({ shard, status: 'unavailable' })),
       ].toSorted((a, b) => a.shard - b.shard),
     };
+  }
+
+  /** Pergunta a todas as divisões e junta as respostas das que atenderam. */
+  private async askAll<Answer>(
+    req: Request,
+    res: Response,
+    merge: (answers: Answer[], unavailable: number[]) => unknown,
+  ) {
+    const { responses, unavailable } = await this.shards.forwardToAll(req);
+    const refused = responses.find(({ status }) => status !== 200);
+    if (refused) {
+      res.status(refused.status); // token ou filtro inválido: o mesmo erro em todas
+      return refused.body;
+    }
+    if (responses.length === 0) throw allUnavailable();
+    return merge(
+      responses.map(({ body }) => body as Answer),
+      unavailable,
+    );
   }
 
   private async forwardToPayer(id: string, req: Request, res: Response) {

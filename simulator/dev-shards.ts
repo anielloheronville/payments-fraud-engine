@@ -2,19 +2,20 @@
 // separado do `npm run dev`: tem as próprias portas e os próprios dados, que ficam guardados.
 //
 //   npm run dev:shards              sobe tudo; Ctrl+C encerra os serviços
+//   npm run dev:shards -- --wifi    o mesmo, com o painel aberto para o celular na rede Wi-Fi
 //   npm run dev:shards -- --clean   apaga os dados deste ambiente
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import {
   destroyEnvironment,
   type EnvironmentOptions,
+  PANEL_PORTS,
   type ShardConnection,
   startEnvironment,
-  startProcess,
+  startPanel,
 } from './environment.ts';
 import { shardOfAccount } from './load.ts';
 
-const PANEL_PORT = '5174';
 const OPTIONS: EnvironmentOptions = {
   project: 'payments-shards',
   ports: { postgres: 5451, kafka: 9492, kafkaUi: 8084, api: 4000 },
@@ -22,7 +23,9 @@ const OPTIONS: EnvironmentOptions = {
   databaseCpus: 1,
 };
 
-const { values: args } = parseArgs({ options: { clean: { type: 'boolean' } } });
+const { values: args } = parseArgs({
+  options: { clean: { type: 'boolean' }, wifi: { type: 'boolean', default: false } },
+});
 if (args.clean) {
   destroyEnvironment(OPTIONS);
   console.log('Ambiente do banco dividido apagado.');
@@ -35,15 +38,15 @@ const environment = await startEnvironment(OPTIONS);
 const accounts = await Promise.all(environment.shards.map(createDevAccounts));
 // Sem conexões abertas, este programa continua no ar se você derrubar o banco de uma divisão.
 await environment.close();
-await startProcess(`${OPTIONS.project}-risk-panel`, {
-  args: ['../node_modules/vite/bin/vite.js', 'preview', '--port', PANEL_PORT, '--strictPort'],
-  cwd: 'risk-panel',
-  env: { API_URL: environment.apiUrl },
-  ready: 'Local',
+const panel = await startPanel({
+  name: OPTIONS.project,
+  apiUrl: environment.apiUrl,
+  port: PANEL_PORTS.shards,
+  onWifi: args.wifi,
 });
 
 console.log(`
-  Painel do analista   http://127.0.0.1:${PANEL_PORT}   (os mesmos tokens do transaction-api/.env)
+  Painel do analista   ${panel}   (os mesmos tokens do transaction-api/.env)
   API, pelo gateway    ${environment.apiUrl}
   Kafka UI             http://localhost:${OPTIONS.ports.kafkaUi}
 `);

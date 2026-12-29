@@ -1,6 +1,7 @@
 // Ambientes Docker com os serviços compilados, como em produção: o das simulações e o do banco
 // dividido para uso local. O banco de desenvolvimento não é tocado.
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
 import { createWriteStream, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +36,8 @@ const SIMULATION = {
     api: slotted(3100),
   },
 };
+/** Porta do painel de cada ambiente. O do `npm run dev` atende na 5173. */
+export const PANEL_PORTS = { shards: 5174, devOnWifi: 5175, simulation: slotted(5176) };
 /** O que as simulações usam do computador, somando todas as divisões. */
 const SIMULATION_CPUS = 4;
 
@@ -149,6 +152,57 @@ export async function startProcess(
     child.stdout.on('data', onData);
   });
   return child;
+}
+
+/**
+ * Endereço deste computador na rede local. Conectar um soquete UDP não envia nada: só faz o
+ * sistema dizer por qual placa de rede sairia. O destino é um endereço reservado para exemplos.
+ */
+async function lanAddress(): Promise<string> {
+  const socket = createSocket('udp4');
+  try {
+    await new Promise<void>((resolve, reject) => {
+      socket.once('error', reject);
+      socket.connect(9, '192.0.2.1', resolve);
+    });
+    const { address } = socket.address();
+    // Fora das faixas de rede local, o painel ficaria aberto para a internet.
+    if (!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address)) {
+      throw new Error(`o endereço ${address} não é de uma rede local`);
+    }
+    return address;
+  } catch (error) {
+    throw new Error(`Não foi possível abrir o painel na rede: ${(error as Error).message}`, {
+      cause: error,
+    });
+  } finally {
+    socket.close();
+  }
+}
+
+/**
+ * Serve o painel já compilado e devolve o endereço dele. Com `onWifi`, atende só no endereço da
+ * rede local, para abrir no celular; a API continua atendendo só neste computador, atrás do painel.
+ */
+export async function startPanel(options: {
+  name: string;
+  apiUrl: string;
+  port: number;
+  onWifi: boolean;
+}): Promise<string> {
+  const host = options.onWifi ? await lanAddress() : '127.0.0.1';
+  // O Vite recusa servir o mesmo projeto duas vezes. Aqui é de propósito: o painel de cada
+  // ambiente tem a própria porta e fala com a própria API.
+  const flags = ['--host', host, `--port=${options.port}`, '--strictPort', '--bypass-lock'];
+  const address = `http://${host}:${options.port}`;
+  await startProcess(`${options.name}-risk-panel`, {
+    args: ['../node_modules/vite/bin/vite.js', 'preview', ...flags],
+    cwd: 'risk-panel',
+    env: { API_URL: options.apiUrl },
+    // O Vite avisa onde atende. O endereço não serve de sinal: no terminal, sai com cores no meio.
+    ready: options.onWifi ? 'Network' : 'Local',
+  });
+  return address;
 }
 
 /** Sobe os três serviços de cada divisão e, com mais de uma, o gateway na frente delas. */

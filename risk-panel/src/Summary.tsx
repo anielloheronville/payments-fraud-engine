@@ -9,7 +9,9 @@ export function Summary({ summary }: { summary: ReviewQueue['summary'] | undefin
       <Tile
         label="Valor em análise"
         value={summary && money(main?.amountCents ?? 0, main?.currency ?? 'BRL')}
-        note={others.map(({ currency, amountCents }) => money(amountCents, currency)).join(' + ')}
+        note={others
+          .map(({ currency, amountCents }) => `+ ${money(amountCents, currency)}`)
+          .join(' ')}
       />
       <Tile
         label="Violam mais de uma regra"
@@ -23,14 +25,23 @@ export function Summary({ summary }: { summary: ReviewQueue['summary'] | undefin
   );
 }
 
-function Tile({ label, value, note }: { label: string; value: string | undefined; note?: string }) {
+interface TileProps {
+  label: string;
+  value: string | undefined;
+  /** O valor por extenso, quando `value` é uma forma curta dele. */
+  title?: string;
+  note?: React.ReactNode;
+  className?: string;
+}
+
+export function Tile({ label, value, title = value, note, className = '' }: TileProps) {
   return (
-    <div className="rounded-xl border border-line bg-surface px-4 py-3">
+    <div className={`rounded-xl border border-line bg-surface px-4 py-3 ${className}`}>
       <dt className="text-ink-soft">{label}</dt>
-      <dd className="mt-0.5 truncate text-xl font-semibold lg:text-2xl" title={value}>
+      <dd className="mt-0.5 truncate text-xl font-semibold lg:text-2xl" title={title}>
         {value ?? '—'}
       </dd>
-      {note && <dd className="text-xs text-ink-soft">+ {note}</dd>}
+      {note && <dd className="text-xs text-ink-soft">{note}</dd>}
     </div>
   );
 }

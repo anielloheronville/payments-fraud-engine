@@ -4,6 +4,7 @@ import { DatabaseModule, ShardModule } from '@payments/shared';
 import { AccountsModule } from './accounts/accounts.module.js';
 import { validateEnv } from './config.js';
 import { HealthController } from './health/health.controller.js';
+import { LiveModule } from './live/live.module.js';
 import { OutboxModule } from './outbox/outbox.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 import { TransactionsModule } from './transactions/transactions.module.js';
@@ -17,6 +18,7 @@ import { TransactionsModule } from './transactions/transactions.module.js';
     AccountsModule,
     TransactionsModule,
     ReviewsModule,
+    LiveModule,
   ],
   controllers: [HealthController],
 })
