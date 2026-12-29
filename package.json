@@ -29,7 +29,7 @@
     "start:alerts": "npm run -s build -w shared && npm run start:dev -w alert-notifier",
     "alerts:test": "npm run -s build -w shared && npm run -s send-test -w alert-notifier",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
-    "lint": "oxlint --type-aware shared/src shared/test transaction-api/src transaction-api/test fraud-engine/src fraud-engine/test ledger-service/src ledger-service/test gateway/src gateway/test alert-notifier/src alert-notifier/test risk-panel/src simulator test",
+    "lint": "oxlint --type-aware shared/src shared/test transaction-api/src transaction-api/test fraud-engine/src fraud-engine/test ledger-service/src ledger-service/test gateway/src gateway/test alert-notifier/src alert-notifier/test risk-panel/src risk-panel/test simulator test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p risk-panel",
     "test": "vitest run",
     "simulate": "npm run -s build && node simulator/main.ts",

@@ -4,6 +4,8 @@
  * no servidor. Por isso nada aqui pode depender do Node, do banco ou do Kafka.
  */
 export * from './alert-log.js';
+export * from './alert-phrases.js';
+export * from './language.js';
 export * from './live.js';
 export * from './live-status.js';
 export * from './text.js';

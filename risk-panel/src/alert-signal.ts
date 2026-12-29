@@ -37,8 +37,14 @@ function beep(frequencies: number[]): void {
 /** O som de teste, para quem acabou de ligar os alertas saber que vai ouvir. */
 export const testSignal = () => beep([660, 880]);
 
-/** Chama a atenção de quem não está olhando: som, vibração e, onde dá, notificação do sistema. */
-export function announce({ kind, level, key, title, text }: AlertEvent): void {
+/**
+ * Chama a atenção de quem não está olhando: som, vibração e, onde dá, notificação do sistema. O
+ * prefixo diz o que mudou no problema, no idioma da tela.
+ */
+export function announce(
+  { kind, level, key, title, text }: AlertEvent,
+  prefixes: Record<AlertEvent['kind'], string>,
+): void {
   const resolved = kind === 'resolved';
   const critical = level === 'critical' && !resolved;
   beep(resolved ? [660] : critical ? [880, 880, 880] : [660, 880]);
@@ -48,7 +54,7 @@ export function announce({ kind, level, key, title, text }: AlertEvent): void {
   }
   if (canNotify() && Notification.permission === 'granted') {
     try {
-      new Notification(resolved ? `Resolvido: ${title}` : title, { body: text, tag: key });
+      new Notification(prefixes[kind] + title, { body: text, tag: key });
     } catch {
       // No Android, só um service worker pode notificar, e ele exige HTTPS.
     }

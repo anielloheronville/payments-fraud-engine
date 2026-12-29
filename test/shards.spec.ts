@@ -230,14 +230,14 @@ describe('dinheiro entre divisões', () => {
       );
       ids.push(...(await Promise.all(sent)));
     }
-    await allSettled(ids, 200);
+    await allSettled(ids, ids.length);
 
     const half = ids.filter((_, n) => n % 2 === 0);
     for (let from = 0; from < half.length; from += 50) {
       const wave = half.slice(from, from + 50);
       await Promise.all(wave.map((id) => post(`/v1/transactions/${id}/refund`)));
     }
-    await allSettled(ids, 200);
+    await allSettled(ids, ids.length - half.length, half.length);
 
     const totals = await Promise.all(
       shards.map(async ({ db }) => {
@@ -524,21 +524,30 @@ function reaches(id: string, status: string, shard?: number): Promise<void> {
   );
 }
 
-/** Espera `count` operações liquidadas entre as informadas e seus estornos, sem contar cópias. */
-function allSettled(ids: string[], count: number): Promise<void> {
-  return vi.waitFor(async () => {
+/**
+ * Espera estarem liquidadas `originals` operações entre as informadas e `refunds` estornos delas,
+ * sem contar cópias. As duas contas são separadas: com um estorno entre divisões ainda a caminho,
+ * a original segue liquidada na divisão de quem pagou, e a soma das duas fecharia antes de o
+ * dinheiro chegar.
+ */
+function allSettled(ids: string[], originals: number, refunds = 0): Promise<void> {
+  const settled = async (column: 'id' | 'original_transaction_id') => {
     const found = await Promise.all(
       shards.map(({ db }) =>
         countOf(
-          `transactions
-            WHERE status = 'SETTLED' AND NOT is_copy
-              AND (id = ANY($1) OR original_transaction_id = ANY($1))`,
+          `transactions WHERE status = 'SETTLED' AND NOT is_copy AND ${column} = ANY($1)`,
           [ids],
           db,
         ),
       ),
     );
-    expect(found[0]! + found[1]!).toBe(count);
+    return found[0]! + found[1]!;
+  };
+  return vi.waitFor(async () => {
+    expect([await settled('id'), await settled('original_transaction_id')]).toEqual([
+      originals,
+      refunds,
+    ]);
   }, 40_000);
 }
 

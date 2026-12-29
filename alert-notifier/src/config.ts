@@ -1,4 +1,4 @@
-import { LIVE_SCREEN } from '@payments/shared/alerts';
+import { type Language, LANGUAGES, LIVE_SCREEN } from '@payments/shared/alerts';
 import { EnvReader } from '@payments/shared/env';
 
 export interface Env {
@@ -6,6 +6,8 @@ export interface Env {
   LIVE_TOKEN: string;
   POLL_INTERVAL_MS: number;
   ALERT_CHANNEL: 'none' | 'ntfy' | 'webhook';
+  /** O idioma dos avisos que chegam ao celular. */
+  ALERT_LANGUAGE: Language;
   NTFY_URL: string;
   NTFY_TOPIC: string;
   NTFY_TOKEN: string;
@@ -43,6 +45,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       max: 60_000,
     }),
     ALERT_CHANNEL: channel,
+    ALERT_LANGUAGE: reader.choice('ALERT_LANGUAGE', LANGUAGES, 'pt'),
     NTFY_URL: reader.url('NTFY_URL', { fallback: 'https://ntfy.sh' }),
     // O tópico faz o papel de senha: um nome curto seria fácil de adivinhar.
     NTFY_TOPIC:

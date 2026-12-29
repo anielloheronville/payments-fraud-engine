@@ -1,5 +1,5 @@
-import type { QueueSort, ReviewQueue, RiskRule } from './api';
-import { elapsed, money, RULES, TRANSACTION_TYPE } from './format';
+import { type QueueSort, type ReviewQueue, RISK_RULES, type RiskRule } from './api';
+import { useLocale } from './language';
 import { Score } from './Score';
 
 interface Props {
@@ -16,54 +16,53 @@ interface Props {
 
 export function Queue(props: Props) {
   const { queue, failed, sort, rule, selectedId, onSort, onRule, onSelect, className } = props;
+  const { t, f } = useLocale();
+  const { rules, types } = t.review;
   const total = queue ? (rule ? queue.summary.countByRule[rule] : queue.summary.count) : 0;
 
   return (
     <section
-      aria-label="Fila de transações suspeitas"
+      aria-label={t.review.queue}
       className={`flex min-h-0 flex-col rounded-xl border border-line bg-surface ${className}`}
     >
       <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
         <Filter active={rule === null} onClick={() => onRule(null)}>
-          Todas
+          {t.review.all}
         </Filter>
-        {(Object.keys(RULES) as RiskRule[]).map((name) => (
+        {RISK_RULES.map((name) => (
           <Filter key={name} active={rule === name} onClick={() => onRule(name)}>
-            {RULES[name].label}{' '}
+            {rules[name].label}{' '}
             <span className="tabular-nums">
-              {queue?.summary.countByRule[name].toLocaleString('pt-BR')}
+              {queue && f.number(queue.summary.countByRule[name])}
             </span>
           </Filter>
         ))}
         <label className="ml-auto flex items-center gap-2 text-ink-soft">
-          Ordem
+          {t.review.order}
           <select
             value={sort}
             onChange={(event) => onSort(event.target.value as QueueSort)}
             className="rounded-lg border border-line bg-surface px-2 py-1 text-ink"
           >
-            <option value="risk">Maior risco</option>
-            <option value="oldest">Maior espera</option>
+            <option value="risk">{t.review.byRisk}</option>
+            <option value="oldest">{t.review.byWait}</option>
           </select>
         </label>
       </div>
 
       {!!queue?.unavailableShards?.length && (
         <p role="alert" className="border-b border-line px-3 py-2">
-          <span className="text-critical">▲</span> Fila incompleta: uma parte do banco está fora do
-          ar. As transações dela aparecem quando ela voltar.
+          <span className="text-critical">▲</span> {t.review.incomplete}
         </p>
       )}
       {!queue && (
         <p className="p-6 text-center text-ink-soft">
-          {failed ? 'Não foi possível carregar a fila.' : 'Carregando a fila…'}
+          {failed ? t.review.queueFailed : t.review.queueLoading}
         </p>
       )}
       {queue?.items.length === 0 && (
         <p className="p-6 text-center text-ink-soft">
-          {rule || queue.unavailableShards?.length
-            ? 'Nenhuma transação para mostrar.'
-            : 'Fila vazia: nenhuma transação suspeita.'}
+          {rule || queue.unavailableShards?.length ? t.review.noneToShow : t.review.emptyQueue}
         </p>
       )}
 
@@ -79,17 +78,19 @@ export function Queue(props: Props) {
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{item.account}</span>
                 <span className="block truncate text-ink-soft">
-                  {TRANSACTION_TYPE[item.type]}:{' '}
+                  {types[item.type]}:{' '}
                   {item.riskReasons
-                    .map((reason) => RULES[reason.rule].label.toLowerCase())
+                    .map((reason) => rules[reason.rule].label.toLowerCase())
                     .join(', ')}
                 </span>
               </span>
               <span className="text-right">
                 <span className="block font-medium tabular-nums">
-                  {money(item.amountCents, item.currency)}
+                  {f.money(item.amountCents, item.currency)}
                 </span>
-                <span className="block text-ink-soft">há {elapsed(item.createdAt)}</span>
+                <span className="block text-ink-soft">
+                  {t.review.ago(f.elapsed(item.createdAt))}
+                </span>
               </span>
             </button>
           </li>
@@ -98,8 +99,7 @@ export function Queue(props: Props) {
 
       {queue && total > queue.items.length && (
         <p className="border-t border-line px-3 py-2 text-ink-soft">
-          Mostrando {queue.items.length} de {total.toLocaleString('pt-BR')}. As próximas aparecem
-          conforme a fila anda.
+          {t.review.showing(queue.items.length, total)}
         </p>
       )}
     </section>

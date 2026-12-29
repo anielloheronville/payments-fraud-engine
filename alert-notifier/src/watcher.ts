@@ -1,17 +1,13 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AlertEvent, LiveSnapshot } from '@payments/shared/alerts';
+import type { Language, LiveSnapshot } from '@payments/shared/alerts';
 import { type Channel, channelFor, deliver } from './channels.js';
 import type { Env } from './config.js';
+import { NOTIFIER_PHRASES, type NotifierPhrases } from './phrases.js';
 import { type Notice, type Reading, START, watch, type WatchPolicy } from './watch.js';
 
 const READ_TIMEOUT_MS = 5_000;
-const EVENTS: Record<AlertEvent['kind'], string> = {
-  opened: 'Alerta aberto',
-  worsened: 'Alerta piorou',
-  resolved: 'Alerta resolvido',
-};
 
 /**
  * Lê a situação do banco de tempos em tempos, como a tela "Ao vivo" faz, e manda os avisos pelo
@@ -24,6 +20,8 @@ export class Watcher implements OnApplicationShutdown {
   private readonly token: string;
   private readonly intervalMs: number;
   private readonly policy: WatchPolicy;
+  private readonly language: Language;
+  private readonly phrases: NotifierPhrases;
   private readonly channel: Channel | null;
   private readonly stopping = new AbortController();
   private state = START;
@@ -40,6 +38,8 @@ export class Watcher implements OnApplicationShutdown {
       minGapMs: env('ALERT_MIN_GAP_SECONDS') * 1_000,
       remindAfterMs: env('ALERT_REMINDER_SECONDS') * 1_000,
     };
+    this.language = env('ALERT_LANGUAGE');
+    this.phrases = NOTIFIER_PHRASES[this.language];
     this.channel = channelFor({
       ALERT_CHANNEL: env('ALERT_CHANNEL'),
       NTFY_URL: env('NTFY_URL'),
@@ -66,10 +66,11 @@ export class Watcher implements OnApplicationShutdown {
 
   /** Uma leitura: acompanha os problemas e manda o aviso, se houver. */
   async tick(now = Date.now()): Promise<void> {
-    const { state, fresh, notice } = watch(this.state, await this.read(), now, this.policy);
+    const reading = await this.read();
+    const { state, fresh, notice } = watch(this.state, reading, now, this.policy, this.language);
     this.state = state;
     for (const { kind, title, text } of fresh) {
-      const line = `${EVENTS[kind]}: ${title}. ${text}`;
+      const line = `${this.phrases.events[kind]}: ${title}. ${text}`;
       if (kind === 'resolved') this.logger.log(line);
       else this.logger.warn(line);
     }
@@ -77,6 +78,7 @@ export class Watcher implements OnApplicationShutdown {
   }
 
   private async read(): Promise<Reading> {
+    const { reasons } = this.phrases;
     try {
       const response = await fetch(this.url, {
         headers: { Authorization: `Bearer ${this.token}` },
@@ -84,12 +86,13 @@ export class Watcher implements OnApplicationShutdown {
       });
       if (response.ok) return { snapshot: (await response.json()) as LiveSnapshot };
       await response.body?.cancel();
-      return { failure: response.status === 401 ? 'token recusado' : `HTTP ${response.status}` };
+      return {
+        failure: response.status === 401 ? reasons.tokenRefused : `HTTP ${response.status}`,
+      };
     } catch (error) {
       const { name } = error as Error;
-      if (name === 'TimeoutError')
-        return { failure: `sem resposta em ${READ_TIMEOUT_MS / 1_000} s` };
-      return { failure: name === 'SyntaxError' ? 'resposta ilegível' : 'sem conexão' };
+      if (name === 'TimeoutError') return { failure: reasons.timeout(READ_TIMEOUT_MS / 1_000) };
+      return { failure: name === 'SyntaxError' ? reasons.unreadable : reasons.noConnection };
     }
   }
 
@@ -118,8 +121,7 @@ export class Watcher implements OnApplicationShutdown {
     const notice: Notice = {
       at: Date.now(),
       urgency: 'serious',
-      title: 'Teste do vigia de alertas',
-      text: 'Se este aviso chegou com o celular bloqueado, os alertas do banco também vão chegar.',
+      ...this.phrases.test,
       items: [],
       open: [],
     };

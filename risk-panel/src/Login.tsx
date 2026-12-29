@@ -1,6 +1,8 @@
 import { type FormEvent, useState } from 'react';
 import { ApiError, createApi } from './api';
 import type { Session } from './App';
+import { useLocale, useTitle } from './language';
+import { LanguageSwitch } from './LanguageSwitch';
 
 interface Props {
   expired: boolean;
@@ -16,27 +18,34 @@ function cleanToken(text: string): string {
   return last.replace(/[^A-Za-z0-9._~-]/g, '');
 }
 
+/** O que deu errado, sem o texto: quem troca o idioma com o erro na tela lê o erro no novo. */
+type Problem = 'expired' | 'unreachable' | { rejectedLength: number } | null;
+
 export function Login({ expired, onSignIn }: Props) {
+  const { t } = useLocale();
+  useTitle(t.header.titles.review);
   const [text, setText] = useState('');
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState(expired ? 'Seu token não é mais aceito. Entre de novo.' : '');
+  const [problem, setProblem] = useState<Problem>(expired ? 'expired' : null);
+  const error =
+    problem === null
+      ? ''
+      : typeof problem === 'string'
+        ? t.login[problem]
+        : t.login.notRecognized(problem.rejectedLength);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     const token = cleanToken(text);
     setPending(true);
-    setError('');
+    setProblem(null);
     try {
       const { name } = await createApi(token).me();
       onSignIn({ name, token });
     } catch (failure) {
       const rejected = failure instanceof ApiError && failure.status === 401;
-      setError(
-        rejected
-          ? `Token não reconhecido. Chegaram ${token.length} caracteres: confira se é o token inteiro.`
-          : 'Não foi possível falar com a API.',
-      );
+      setProblem(rejected ? { rejectedLength: token.length } : 'unreachable');
       setPending(false);
     }
   }
@@ -47,9 +56,12 @@ export function Login({ expired, onSignIn }: Props) {
         onSubmit={submit}
         className="w-full max-w-sm space-y-4 rounded-xl border border-line bg-surface p-6"
       >
-        <div>
-          <h1 className="text-lg font-semibold">Revisão de risco</h1>
-          <p className="mt-1 text-ink-soft">Entre com o seu token de analista.</p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold">{t.header.titles.review}</h1>
+            <p className="mt-1 text-ink-soft">{t.login.intro}</p>
+          </div>
+          <LanguageSwitch />
         </div>
         <label className="block">
           <span className="mb-1.5 block font-medium">Token</span>
@@ -71,7 +83,7 @@ export function Login({ expired, onSignIn }: Props) {
             checked={visible}
             onChange={(event) => setVisible(event.target.checked)}
           />
-          Mostrar o token
+          {t.login.show}
         </label>
         {error && (
           <p role="alert" className="font-medium">
@@ -82,7 +94,7 @@ export function Login({ expired, onSignIn }: Props) {
           disabled={pending}
           className="w-full rounded-lg bg-ink px-3 py-2 font-medium text-surface disabled:opacity-60"
         >
-          {pending ? 'Entrando…' : 'Entrar'}
+          {pending ? t.login.signingIn : t.login.signIn}
         </button>
       </form>
     </main>
