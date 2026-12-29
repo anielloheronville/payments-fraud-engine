@@ -1,20 +1,24 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type AlertEvent, type AlertLog, EMPTY_LOG, track } from './alert-log';
-import { announce, enableSignals, testSignal } from './alert-signal';
-import { type Api, ApiError, type LiveSnapshot } from './api';
-import { clock, compact, count, duration, money, percent, shortMoney, shortTime } from './format';
-import { Header } from './Header';
-import { LiveChart } from './LiveChart';
 import {
   type Alert,
+  type AlertEvent,
+  type AlertLog,
   type Assessment,
   assess,
+  EMPTY_LOG,
   type Level,
+  type LiveSnapshot,
   OBJECTIVE,
   PERIODS,
   settledWithin,
-} from './live-status';
+  track,
+} from '@payments/shared/alerts';
+import { announce, enableSignals, testSignal } from './alert-signal';
+import { type Api, ApiError } from './api';
+import { clock, compact, count, duration, money, percent, shortMoney, shortTime } from './format';
+import { Header } from './Header';
+import { LiveChart } from './LiveChart';
 import { ROUTES } from './route';
 import { Tile } from './Summary';
 
@@ -308,7 +312,8 @@ function AlertHistory({ events, sound, onSound }: AlertHistoryProps) {
         </ol>
       )}
       <p className="mt-2 text-xs text-ink-soft">
-        Os avisos tocam com esta tela aberta. Com o celular bloqueado, o navegador pausa a página.
+        Os avisos desta tela tocam com ela aberta. Com o celular bloqueado, quem avisa é o vigia de
+        alertas, se estiver ligado.
       </p>
     </section>
   );

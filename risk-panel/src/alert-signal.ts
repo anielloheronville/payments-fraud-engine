@@ -1,4 +1,4 @@
-import type { AlertEvent } from './alert-log';
+import type { AlertEvent } from '@payments/shared/alerts';
 
 let audio: AudioContext | undefined;
 

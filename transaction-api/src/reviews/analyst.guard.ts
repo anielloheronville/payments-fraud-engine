@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import {
   type CanActivate,
   createParamDecorator,
@@ -8,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
+import { TokenList } from '../common/token-list.js';
 import type { Env } from '../config.js';
 
 /**
@@ -16,23 +16,18 @@ import type { Env } from '../config.js';
  */
 @Injectable()
 export class AnalystGuard implements CanActivate {
-  private readonly analysts: { name: string; digest: Buffer }[];
+  private readonly analysts: TokenList;
 
   constructor(config: ConfigService<Env, true>) {
-    this.analysts = config
-      .get('RISK_ANALYSTS', { infer: true })
-      .map(({ name, token }) => ({ name, digest: digest(token) }));
+    this.analysts = new TokenList(config.get('RISK_ANALYSTS', { infer: true }));
   }
 
   canActivate(context: ExecutionContext): boolean {
     const http = context.switchToHttp();
-    const header = http.getRequest<Request>().header('authorization') ?? '';
-    const received = digest(/^Bearer (\S+)$/i.exec(header)?.[1] ?? '');
-    // Comparar resumos em tempo constante não revela, pela demora, quanto do token está certo.
-    const analyst = this.analysts.find((known) => timingSafeEqual(known.digest, received));
+    const analyst = this.analysts.owner(http.getRequest<Request>().header('authorization'));
     if (!analyst) throw new UnauthorizedException('Token de analista ausente ou inválido');
 
-    http.getResponse<Response>().locals.analyst = analyst.name;
+    http.getResponse<Response>().locals.analyst = analyst;
     return true;
   }
 }
@@ -41,7 +36,3 @@ export class AnalystGuard implements CanActivate {
 export const Analyst = createParamDecorator((_: unknown, context: ExecutionContext): string => {
   return context.switchToHttp().getResponse<Response>().locals.analyst as string;
 });
-
-function digest(token: string): Buffer {
-  return createHash('sha256').update(token).digest();
-}

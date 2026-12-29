@@ -4,7 +4,11 @@
   "description": "Banco, outbox e consumer Kafka usados por todos os serviços",
   "private": true,
   "type": "module",
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./alerts": { "types": "./dist/alerts.d.ts", "default": "./dist/alerts.js" },
+    "./env": { "types": "./dist/env.d.ts", "default": "./dist/env.js" }
+  },
   "scripts": {
     "build": "tsc --declaration"
   },

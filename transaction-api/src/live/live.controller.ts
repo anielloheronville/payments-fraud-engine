@@ -1,10 +1,10 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import type { LiveSnapshot } from '@payments/shared';
-import { AnalystGuard } from '../reviews/analyst.guard.js';
+import { LiveGuard } from './live.guard.js';
 import { LiveService } from './live.service.js';
 
 @Controller('v1')
-@UseGuards(AnalystGuard)
+@UseGuards(LiveGuard)
 export class LiveController {
   constructor(private readonly live: LiveService) {}
 

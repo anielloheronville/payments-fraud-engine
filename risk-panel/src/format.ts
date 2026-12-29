@@ -1,4 +1,8 @@
+import { count, duration } from '@payments/shared/alerts';
 import type { RiskRule, TransactionType } from './api';
+
+/** Os mesmos textos dos avisos que o vigia manda para o celular. */
+export { count, duration, percent } from '@payments/shared/alerts';
 
 export function money(cents: number, currency: string): string {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(cents / 100);
@@ -23,22 +27,10 @@ export function date(iso: string): string {
   return new Date(iso).toLocaleDateString('pt-BR');
 }
 
-export function count(value: number): string {
-  return value.toLocaleString('pt-BR', { maximumFractionDigits: value < 10 ? 1 : 0 });
-}
-
 /** Para eixos e números grandes: "950", "12,5 mil", "1,2 mi". */
 export function compact(value: number): string {
   if (value < 10_000) return count(value);
   return value.toLocaleString('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
-}
-
-/** Arredonda para baixo: 99,96% no prazo não pode aparecer como 100%. */
-export function percent(share: number): string {
-  return (Math.floor(share * 1_000) / 1_000).toLocaleString('pt-BR', {
-    style: 'percent',
-    maximumFractionDigits: 1,
-  });
 }
 
 /** Tempo curto, de um prazo ou de uma liquidação: "250 ms", "1,5 s", "2 min". */
@@ -54,18 +46,6 @@ export function clock(ms: number): string {
 
 export function elapsed(iso: string): string {
   return duration((Date.now() - Date.parse(iso)) / 1000);
-}
-
-/** Duração em uma ou duas unidades: "45 s", "12 min", "3 h 20 min", "4 dias". */
-export function duration(length: number): string {
-  const seconds = Math.max(0, Math.floor(length));
-  if (seconds < 60) return `${seconds} s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${minutes % 60} min`;
-  const days = Math.floor(hours / 24);
-  return days === 1 ? '1 dia' : `${days} dias`;
 }
 
 export const RULES: Record<RiskRule, { label: string; description: string; isMoney: boolean }> = {

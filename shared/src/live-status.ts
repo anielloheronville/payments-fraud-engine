@@ -1,5 +1,5 @@
-import type { LiveSnapshot, SettleTimes } from './api';
-import { count, duration, percent } from './format';
+import type { LiveSnapshot, SettleTimes } from './live.js';
+import { count, duration, percent } from './text.js';
 
 /** Meta: esta parte das operações deve ser liquidada no prazo. */
 export const OBJECTIVE = 0.95;

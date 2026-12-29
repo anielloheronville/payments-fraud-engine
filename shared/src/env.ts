@@ -11,7 +11,10 @@ export class EnvReader {
 
   constructor(private readonly raw: Record<string, unknown>) {}
 
-  text(name: string, options: { fallback?: string; minLength?: number } = {}): string {
+  text(
+    name: string,
+    options: { fallback?: string; minLength?: number; pattern?: RegExp } = {},
+  ): string {
     const value = this.raw[name] ?? options.fallback;
     if (typeof value !== 'string' || value === '') {
       this.errors.push(`${name} é obrigatória`);
@@ -20,7 +23,40 @@ export class EnvReader {
     if (options.minLength && value.length < options.minLength) {
       this.errors.push(`${name} deve ter pelo menos ${options.minLength} caracteres`);
     }
+    // O valor não aparece no erro, porque a mensagem vai para o log.
+    if (options.pattern && !options.pattern.test(value)) {
+      this.errors.push(`${name} tem caracteres que não são aceitos`);
+    }
     return value;
+  }
+
+  /** Texto que pode faltar. */
+  optional(name: string): string | undefined {
+    const value = this.raw[name];
+    return typeof value === 'string' && value !== '' ? value : undefined;
+  }
+
+  /** Uma das opções da lista. */
+  choice<Option extends string>(
+    name: string,
+    options: readonly Option[],
+    fallback: Option,
+  ): Option {
+    const value = this.raw[name] ?? fallback;
+    const chosen = options.find((option) => option === value);
+    if (chosen === undefined) this.errors.push(`${name} deve ser ${options.join(' ou ')}`);
+    return chosen ?? fallback;
+  }
+
+  /** Um endereço HTTP ou HTTPS. */
+  url(name: string, options: { fallback?: string } = {}): string {
+    const value = this.raw[name] ?? options.fallback;
+    const url = typeof value === 'string' && URL.canParse(value) ? new URL(value) : null;
+    if (!url || !['http:', 'https:'].includes(url.protocol)) {
+      this.errors.push(`${name} deve ser um endereço HTTP`);
+      return '';
+    }
+    return url.href;
   }
 
   integer(name: string, options: { fallback: number; min: number; max: number }): number {
